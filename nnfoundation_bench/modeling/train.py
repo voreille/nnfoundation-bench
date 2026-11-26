@@ -40,7 +40,10 @@ def build_command(
     if EFFECTIVE_BATCH_SIZE % per_step:
         raise ValueError(f"batch_size x num_gpus = {per_step} must divide {EFFECTIVE_BATCH_SIZE}")
     launch = [sys.executable, "-m", "accelerate.commands.launch", "--num_machines", "1"]
+    # glovita sets bf16 on its Accelerator (--training.precision); repeating it here only
+    # silences accelerate's "--mixed_precision was set to 'no'" warning.
     launch += ["--num_processes", str(num_gpus), "--dynamo_backend", "no"]
+    launch += ["--mixed_precision", "bf16"]
     launch += ["--multi_gpu"] if num_gpus > 1 else []
     experiment_dir(task).mkdir(parents=True, exist_ok=True)
     # Global options first, then each tyro subcommand followed by its own options.

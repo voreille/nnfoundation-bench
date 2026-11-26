@@ -80,6 +80,10 @@ code skips work that is already done.
   probes. Code in `modeling/slice_features.py`; weights pinned in `weights.HUB_MODELS`.
   `--model curia|curia_3p|curia2|curia2_3p` (`curia_512`, `curia2_512`: 512 px, D42): Curia / Curia-2 radiology 2D encoders, same
   pipeline, Curia's own input normalisation (D40, rows C1-C12). Gated: `hf auth login` on the host.
+- `uv run nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling cls_attention|roi_attention
+  [--slices 16 --no-lora --fold k --device cuda:N]`: light per-task fine-tuning of the slice
+  encoders, AnyMC3D recipe (LoRA + attention pooling + linear head; D43, rows L1-L9). Results
+  in `outputs/results/` as every run; `--limit N` smoke runs are named `*_smokeN`.
 - **Survival tasks** (`labels.csv` has `time`, `event`; HECKTOR 2022 RFS): every probe is a
   ridge Cox model, runs end in `_cox`, and the metric is the C-index (`cindex`), plus a
   within-centre C-index (D27). Code in `modeling/survival.py`.

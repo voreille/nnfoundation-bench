@@ -833,3 +833,52 @@ Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ou
 - **Rejected for now:** 3 planes at 512 px (the axial runs decide whether it is worth it).
 - **Open:** if 512 px helps, it is unclear whether through finer tokens or the input size;
   the pooling-grid check (backlog, D38) would separate the two.
+
+## D43. Light per-task fine-tuning of the slice encoders: AnyMC3D recipe (active, 2026-11-26)
+- **Choice:** `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling ...`
+  (`modeling/slice_finetune.py`). A reimplementation of AnyMC3D (Liu et al., CVPR 2026,
+  arXiv 2512.12887), per task and per fold, on the same QC crops, slice preprocessing
+  (D38, D40), folds and results format as the frozen probes:
+  - **Backbone:** frozen, with LoRA rank 8 / alpha 16 on the patch embedding and every
+    attention projection (`q/k/v/o_proj`; 1.6M trainable for DINOv2 ViT-L), gradient
+    checkpointing on.
+  - **Pooling:** one learned task query, then a linear head:
+    - `cls_attention`: attention over the slices' CLS tokens, as published.
+    - `roi_attention`: attention over the patch tokens inside the ROI, each logit
+      offset by log(ROI fraction of the token). With a constant query this is exactly
+      the frozen ROI mean (B2), so the rung isolates what the learned pooling and LoRA
+      add.
+  - **Training:** focal loss (gamma 2, alpha 0.25), AdamW (LoRA 1e-4 / wd 1e-5; query
+    and head 1e-3 / 1e-4), cosine schedule, 2 cases per step, 50 epochs. The epoch with
+    the best val AUROC is kept, then the test cases are scored. Settings from the paper's
+    appendix and the AaronC-BME/AnyMC3D reproduction.
+  - **K random slices per training step** (`--slices`, default 16): among all slices
+    (`cls_attention`) or the ROI slices (`roi_attention`). About 10x less compute than
+    192 slices, and an augmentation. Validation and test use every (ROI) slice; both
+    poolings take any number of slices.
+  - `--no-lora` trains the query and head only (frozen features).
+  - Rows L1-L9: {DINOv2, Curia, Curia-2} x {LoRA + CLS attention, LoRA + ROI
+    attention, head-only ROI attention}, all at K = 16. Runs
+    `<model>_<lora|head>_<pooling>_k16`; checkpoints in
+    `models/finetuned/<task>/slice_finetune/<run>/<fold>/`.
+- **Why:** "light" fine-tuning means per task only (no self-supervision, no pooling of
+  tasks; those go to a separate repo, `docs/adapter_repo_notes.md`). AnyMC3D is the
+  published recipe for exactly this setting, and finds adapted DINOv3 / DINOv2 level with
+  medical foundation models. For nnFoundation, the paper's own recipe is T1 (glovita full
+  fine-tuning, D1); nothing new.
+- **Reimplemented, not copied:** the reproduction repo has no licence, so we use it only
+  as a reference.
+- **Deviations from AnyMC3D:**
+  - HF DINOv2 with registers (theirs: torch.hub, no registers).
+  - Our 192 mm crops around the ROI instead of organ crops.
+  - K-slice training by default (AnyMC3D: all slices; available with `--slices 0`).
+  - No 3D augmentation yet (they use nnU-Net-style augmentations).
+  - Our intensity windows (one CT window, not their three-window RGB).
+- **Rejected for now:** full fine-tuning of DINOv2 (MST); more likely to overfit with
+  ~200 train cases. Survival tasks (focal loss only; a Cox loss later).
+- **Open:**
+  - Speed per epoch on the host.
+  - Whether K = 16 loses against all slices (L1 with `--slices 0`).
+  - Augmentation.
+  - Curia's own recipe is a frozen backbone with an attention head, which is the
+    head-only rung (L6, L9) rather than LoRA.

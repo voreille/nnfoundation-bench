@@ -72,6 +72,11 @@ Next steps:
 15. Curia at 512 px (C13-C18, D42): code done, smoke-tested on 3 delay cases (0.3-0.4 s
    per case, 2.4 GB GPU). On the host, after the current Curia loop:
    `MODELS="curia_512 curia2_512" RADIOMICS="" scripts/run_probes.sh <task>`.
+16. Light fine-tuning (D43): nnFoundation = T1 (paper recipe, glovita), started on the host
+   2026-11-26 15:39 (`lld_mmri_malignant_delay`, ViT, fold 0). Slice encoders:
+   `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling cls_attention|roi_attention [--no-lora]`
+   (rows L1-L9), smoke-tested here on 6 cases per split. Next: timing on the host, then
+   all folds on `lld_mmri_malignant_delay`.
 
 ## Backlog
 
@@ -208,6 +213,11 @@ runs stay in the per-task runs tables).
 | C10-C12 | Radiology 2D, 3 planes | C4-C6 with Curia-2 | `curia2_3p_frozen_<pooling>_<p>` | as C4-C6 | ready (weights gated) |
 | C13-C15 | Radiology 2D, 512 px | C1-C3 with axial slices at 512 px (0.375 mm, 32 x 32 tokens of 6 mm; D42) | `curia_512_frozen_<pooling>_<p>` | as C1-C3 | ready |
 | C16-C18 | Radiology 2D, 512 px | C7-C9 (Curia-2) at 512 px (D42) | `curia2_512_frozen_<pooling>_<p>` | as C1-C3 | ready |
+| L1 | Light fine-tuning (2D) | DINOv2 + LoRA (rank 8 on attention and patch embedding), attention over the slices' CLS tokens, linear head; AnyMC3D recipe, per task, 16 random slices per training step, every slice at test (D43) | `dinov2_lora_cls_attention_k16` | all | ready |
+| L2 | Light fine-tuning (2D) | L1 with attention over the ROI patch tokens (log ROI fraction added to the logits; constant query = B2) | `dinov2_lora_roi_attention_k16` | MRNet n/a | ready |
+| L3 | Light fine-tuning (2D) | L2 with a frozen backbone (task query and head only) | `dinov2_head_roi_attention_k16` | MRNet n/a | ready |
+| L4-L6 | Light fine-tuning (2D) | L1-L3 with Curia (L6: Curia's own recipe, frozen backbone + attention head) | `curia_<lora\|head>_<pooling>_k16` | as L1-L3 | ready |
+| L7-L9 | Light fine-tuning (2D) | L1-L3 with Curia-2 | `curia2_<lora\|head>_<pooling>_k16` | as L1-L3 | ready |
 | S1 | Input size | Fixed 192³ at 1 mm (current preprocessing; same as F1-F3) | see F1-F3 | all | ready |
 | S2 | Input size | Native 1 mm, input size = FOV; ViT absolute position embedding interpolated (glovita default) |  | all | planned |
 | S3 | Input size | Same as S2, but the ViT absolute position embedding is cut out (FOV < 192) instead of interpolated, consistent with RoPE; CNN n/a |  | all | planned |
@@ -1286,3 +1296,13 @@ None yet.
   No shared adapter across 3D tasks evaluated on held-out datasets was found. Proposed
   ladder: frozen, then attention head, then per-task LoRA, then shared LoRA (leave one
   dataset out), then self-supervised LoRA.
+- T1 (nnFoundation full fine-tuning, paper recipe) started on the host for the first time:
+  `lld_mmri_malignant_delay`, ViT, fold 0, 52 GB on GPU 0. accelerate's "--mixed_precision
+  was set to 'no'" warning is harmless (glovita sets bf16 on its Accelerator); the launcher
+  now passes `--mixed_precision bf16`.
+- Light fine-tuning of the slice encoders (D43, rows L1-L9): AnyMC3D reimplemented
+  (`nnfb-slicetune`), with CLS or ROI-token attention pooling, LoRA or head only, K random
+  slices per step. Smoke tests on 6 cases per split here (DINOv2 LoRA with K = 16 and with
+  all slices; Curia head-only; Curia-2 LoRA): all run, 1.59M trainable for DINOv2 LoRA,
+  0.60M for Curia-2. Smoke outputs removed. The AaronC-BME/AnyMC3D reproduction (no
+  licence, one PDCAD val AUROC reported) served as a reference only.
