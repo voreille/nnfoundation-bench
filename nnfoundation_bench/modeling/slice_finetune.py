@@ -17,7 +17,7 @@ Pooling (``--pooling``):
 ``--slices K`` trains on K random slices per case and step (among all slices for
 ``cls_attention``, among the slices that cross the ROI for ``roi_attention``): ~10x less
 compute than all 192 slices, and an augmentation. Validation and test always use every
-slice (all, or every ROI slice). ``--no-lora`` trains the query and head only, on frozen
+slice (all, or every ROI slice). ``--head-only`` trains the query and head only, on frozen
 features. Heavy imports stay inside the functions.
 """
 
@@ -324,7 +324,9 @@ def train(
     pooling: str = typer.Option("roi_attention", help=f"One of {', '.join(POOLINGS)}"),
     folds: Annotated[list[int] | None, typer.Option("--fold", help="Folds (default: all)")] = None,
     slices: int = typer.Option(16, help="Random slices per case and step; 0 = all"),
-    lora: bool = typer.Option(True, help="LoRA on the backbone; --no-lora: query + head only"),
+    lora: bool = typer.Option(
+        True, "--lora/--head-only", help="LoRA on the backbone, or query + head only (frozen)"
+    ),
     epochs: int = typer.Option(50, help="Epochs over the train cases"),
     device: str = typer.Option("cuda:0", help="Torch device"),
     seed: int = typer.Option(0, help="Seed (plus the fold)"),

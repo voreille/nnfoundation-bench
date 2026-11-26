@@ -74,7 +74,7 @@ Next steps:
    `MODELS="curia_512 curia2_512" RADIOMICS="" scripts/run_probes.sh <task>`.
 16. Light fine-tuning (D43): nnFoundation = T1 (paper recipe, glovita), started on the host
    2026-11-26 15:39 (`lld_mmri_malignant_delay`, ViT, fold 0). Slice encoders:
-   `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling cls_attention|roi_attention [--no-lora]`
+   `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling cls_attention|roi_attention [--head-only]`
    (rows L1-L9), smoke-tested here on 6 cases per split. Next: timing on the host, then
    all folds on `lld_mmri_malignant_delay`.
 

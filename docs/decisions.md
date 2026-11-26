@@ -856,7 +856,8 @@ Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ou
     (`cls_attention`) or the ROI slices (`roi_attention`). About 10x less compute than
     192 slices, and an augmentation. Validation and test use every (ROI) slice; both
     poolings take any number of slices.
-  - `--no-lora` trains the query and head only (frozen features).
+  - `--no-lora` trains the query and head only (frozen features). (Flag renamed
+    `--head-only` on 2026-11-26: "no LoRA" read as full fine-tuning.)
   - Rows L1-L9: {DINOv2, Curia, Curia-2} x {LoRA + CLS attention, LoRA + ROI
     attention, head-only ROI attention}, all at K = 16. Runs
     `<model>_<lora|head>_<pooling>_k16`; checkpoints in
