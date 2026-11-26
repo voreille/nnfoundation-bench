@@ -1275,3 +1275,14 @@ None yet.
   Curia noted for the backlog: model size (ViT-L vs ViT-B), token size, CT-heavy
   pre-training (164M CT vs 64M MR images), whole-slice training vs our 192 mm crops and
   per-slice z-score.
+- Literature notes on adapting 2D foundation models to 3D classification in
+  `docs/literature.md`:
+  - AnyMC3D (per-task LoRA on frozen DINOv2 / v3 matches medical models)
+  - MST
+  - Ark and UMedPT (shared encoder, task heads)
+  - ExPLoRA, RAD-DINO and MedDINOv3 (self-supervised adaptation)
+  - LoRA vs full fine-tuning
+
+  No shared adapter across 3D tasks evaluated on held-out datasets was found. Proposed
+  ladder: frozen, then attention head, then per-task LoRA, then shared LoRA (leave one
+  dataset out), then self-supervised LoRA.
