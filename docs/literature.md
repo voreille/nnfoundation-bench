@@ -214,6 +214,9 @@ Open points before d and e:
   within-centre metric and the `group_prior` reference.
 - **Mixed modalities:** CT, MR and PET together, or one adapter per modality.
 
+Design notes for a separate adapter repo (ExPLoRA, multi-task, segmentation, slabs as
+channels): `docs/adapter_repo_notes.md`.
+
 ## Sources
 
 - AnyMC3D: https://arxiv.org/abs/2512.12887 ;
