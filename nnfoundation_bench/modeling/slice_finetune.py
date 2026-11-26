@@ -255,11 +255,19 @@ def train_fold(
         f"{sum(p.numel() for p in model.parameters() if p.requires_grad) / 1e6:.2f}M trainable, "
         f"{len(split['train'])} train / {len(split['val'])} val / {len(split['test'])} test"
     )
-    best = {"val_auroc": -1.0, "epoch": -1, "state": None}
+    # Read every case once first, so the epoch times below are training only.
     start = time.time()
+    for case in (c for part in split.values() for c in part):
+        store[case]
+    logger.info(f"cases loaded in {time.time() - start:.0f} s")
+    if torch.device(device).type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    best = {"val_auroc": -1.0, "epoch": -1, "state": None}
+    train_seconds = []
     y_val = np.array([label[c] for c in split["val"]])
     for epoch in range(cfg.epochs):
         model.train()
+        tic = time.time()
         order = rng.permutation(split["train"])
         losses = []
         for step in range(0, len(order), cfg.batch_cases):
@@ -279,9 +287,14 @@ def train_fold(
             optimizer.step()
             scheduler.step()
             losses.append(loss.item())
+        train_seconds.append(time.time() - tic)
+        tic = time.time()
         val = predict(model, store, split["val"], pooling, cfg, device)
         val_auroc = roc_auc_score(y_val, val) if len(set(y_val)) > 1 else float("nan")
-        logger.info(f"epoch {epoch}: train loss {np.mean(losses):.4f}, val AUROC {val_auroc:.4f}")
+        logger.info(
+            f"epoch {epoch}: train loss {np.mean(losses):.4f}, val AUROC {val_auroc:.4f} "
+            f"({train_seconds[-1]:.0f} s train, {time.time() - tic:.0f} s val)"
+        )
         if not val_auroc <= best["val_auroc"]:  # also keeps the first epoch if val is NaN
             state = model.state_dict()
             state = {k: v.detach().cpu().clone() for k, v in state.items() if k in trainable}
@@ -295,8 +308,12 @@ def train_fold(
         "val_auroc": best["val_auroc"],
         "best_epoch": best["epoch"],
         "state": best["state"],
-        "peak_gpu_gb": torch.cuda.max_memory_allocated() / 1e9 if torch.cuda.is_available() else 0,
-        "seconds_per_epoch": (time.time() - start) / cfg.epochs,
+        "peak_gpu_gb": (
+            torch.cuda.max_memory_allocated(device) / 1e9
+            if torch.device(device).type == "cuda"
+            else 0.0
+        ),
+        "seconds_per_epoch": float(np.mean(train_seconds)),  # training only, without val
     }
 
 

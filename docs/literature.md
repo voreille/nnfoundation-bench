@@ -155,6 +155,44 @@ evaluated on **held-out** tasks. As far as this search goes, that experiment is 
 DINOv3 is a strong baseline across 2D and 3D medical classification and segmentation, but
 its features degrade on PET, whole-slide images and electron microscopy.
 
+### Why nnFoundation is an MAE and not a DINOv2 (arXiv 2609.26924; SSL3D challenge)
+
+Checked 2026-11-26 in the paper (arXiv HTML; Sec. 7-10 and the supplement not read) and
+in the code.
+
+- **Method selection (Sec. 4.2, Fig. 6):** independent teams optimised MAE, DINOv2 and
+  contrastive learning on the same ~630k public volumes, 400 A100 GPU hours of pretraining
+  per method. "MAE pretraining outperforms DINO and CLR on a development benchmark (five
+  segmentation, two classification, two detection tasks)", so MAE was scaled up. The
+  benchmark is most likely fine-tuned (downstream runs fit "a single A100 40GB GPU with
+  batch size two"), not frozen probes. Scores only in Fig. 6 (not read).
+- **Their DINOv2 (Sec. 5.3):** "modified DINOv2", Primus-M-style (24 blocks, 16 heads,
+  width 864, patch 8), global / local crops 96³ / 48³, nnU-Net augmentations, 400
+  epochs. The paper does not say what "modified" means: no CLS, registers or loss terms
+  are named. Its code is not in the public `MIC-DKFZ/nnssl` (`nnFoundation` branch,
+  bd81012): MAE, SimMIM, contrastive and other trainers only.
+- **SSL3D challenge entry "gamma" (MICCAI 2025, "DINOv2 Self-Distillation", Primus-M):**
+  code `xdoni4/ct-dino` (55fef92) on a 3D fork of Meta's dinov2 (`xdoni4/dinov2@b80d4d6`).
+  Config `vitm16_3d_openneuro.yaml`: `use_cls: False`, `num_register_tokens: 0`, DINO +
+  iBOT heads (separate), KoLeo 0.1 (default), 2 global 128³ + 4 local 64³ crops, 500
+  epochs. **Without a CLS token the image token is the mean of the patch tokens**
+  (`x_norm[:, 0] if self.use_cls else x_norm.mean(dim=1)`), and the DINO loss and KoLeo
+  apply to it. So the image-level objective is kept, on a mean-pooled token. Primus has no
+  CLS slot: the converter to Primus-M drops the CLS position embedding, which is likely
+  why (our reading, not stated). Possibly related to the paper's Sec. 5.3 model (same
+  Primus-M, patch 8, width 864) but with different crops; not confirmed to be the same
+  code.
+- **For this repo:** a mean-pooled DINO loss trains the average of the patch tokens to be
+  semantic, which is close to our ROI-mean probe. The comparison that decided nnFoundation
+  (fine-tuned, mostly dense tasks, a small DINOv2) says nothing about frozen 3D
+  embeddings. The gamma checkpoint is public (`MIC-DKFZ/SSL3D-checkpoints`,
+  `Primus-M/gamma/gamma_PrimusM.pth`, CC BY 4.0): the only 3D DINO-style model we could
+  probe frozen next to F2 and B2 (backlog).
+- **Compute (paper):** final ViT ~12,500 A100 GPU hours ("130 hours on 96 GPUs"), CNN
+  ~500; ~25,000 A100 GPU hours per team for method development; the whole evaluation
+  suite "more than 50,000 A100 GPU-hours". No time per fine-tuning run is given. Ours (T1,
+  ViT, 100 x 50 x 32 schedule): ~30 min per epoch on one H100, so ~50 GPU hours per fold.
+
 ## 4. LoRA vs full fine-tuning of DINOv2 on medical images
 
 - **DINOv2 on radiology benchmarks** (Baharoon et al., arXiv 2312.02366):
@@ -234,6 +272,9 @@ channels): `docs/adapter_repo_notes.md`.
   https://arxiv.org/abs/2509.12818
 - MedDINOv3: https://arxiv.org/abs/2509.02379
 - DINOv3 medical benchmark: https://arxiv.org/abs/2509.06467
+- nnFoundation: https://arxiv.org/abs/2609.26924 ; code https://github.com/MIC-DKFZ/nnssl
+- SSL3D checkpoints: https://huggingface.co/MIC-DKFZ/SSL3D-checkpoints ; gamma's 3D DINOv2:
+  https://github.com/xdoni4/ct-dino , https://github.com/xdoni4/dinov2
 - Curia: https://arxiv.org/abs/2509.06830 ; Curia-2: https://arxiv.org/abs/2604.01987
 - DINOv2 on radiology benchmarks: https://arxiv.org/abs/2312.02366
 - Less Could Be Better: https://arxiv.org/abs/2401.12215

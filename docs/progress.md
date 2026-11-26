@@ -141,6 +141,14 @@ would trigger it. Move an item to "Next steps" when it is picked up.
     statistics the model was trained on.
   - **Larger slices** (512 px, ~5.5 mm tokens) for small ROIs (GTVn); **CLS token** of the
     ROI slices as an extra row.
+- **Frozen probe of a 3D DINOv2 (SSL3D "gamma" checkpoint, Primus-M, CC BY 4.0;
+  `docs/literature.md`).** Trained with the DINO loss and KoLeo on the mean of the patch
+  tokens (no CLS), on OpenMind. Tests whether a DINO objective gives better frozen 3D
+  embeddings than nnFoundation's MAE (F2) and than 2D DINOv2 (B2). Needs a loader for the
+  Primus-M checkpoint (160³ input in the challenge, width 864) in `features.py`; compare
+  with the SSL3D MAE Primus-M checkpoint (`DKFZ_MAE`) to separate the objective from the
+  model size and data. *Trigger:* later, after the light fine-tuning (L1-L9) and T1
+  results.
 - **Erase the centre from the features (LEACE, Belrose et al. 2023)** with a linear eraser
   fit per fold on train, then probe. Within-centre AUROC (D24) already removes the centre
   from the *metric*; LEACE would remove it from the *features*, which matters if centre-free
@@ -1306,3 +1314,16 @@ None yet.
   all slices; Curia head-only; Curia-2 LoRA): all run, 1.59M trainable for DINOv2 LoRA,
   0.60M for Curia-2. Smoke outputs removed. The AaronC-BME/AnyMC3D reproduction (no
   licence, one PDCAD val AUROC reported) served as a reference only.
+- T1 speed (host): ~30 min per epoch (1,600 volumes, ~1.1 s each, GPU 0 at 100%), so ~50 GPU
+  hours per fold at the paper's 100 epochs (~250 for 5 folds); val AUROC 0.59 -> 0.66 after 3
+  epochs. 20 epochs (paper's reduced compute, `--tag ep20`) would be ~10 h per fold.
+- `nnfb-slicetune` timing: the first host run (40 cases per split, 1 epoch) reported 127 s
+  per epoch and 0.0 GB, both wrong. The time included reading the 120 crops and scoring
+  the test set, and the memory was read on GPU 0 instead of `--device`. Fixed: cases are
+  read before training (~0.7 s per case, logged), epochs log train and val seconds, and
+  peak memory is that of `--device`. Smoke test on 4 cases: ~0.25 s per training case
+  (DINOv2, LoRA, K = 16), 3.7 GB.
+- nnFoundation's choice of MAE over DINOv2 checked in the paper and code
+  (`docs/literature.md`). The SSL3D challenge's 3D DINOv2 (team "gamma", Primus-M) has no
+  CLS token and no registers, but keeps the DINO loss and KoLeo on the mean of the patch
+  tokens. Frozen probe of that checkpoint added to the backlog.
