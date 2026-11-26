@@ -102,7 +102,28 @@ evaluated on **held-out** tasks. As far as this search goes, that experiment is 
   pre-training. Up to +8% linear-probe accuracy with under 10% of the parameters of fully
   tuned approaches, and about 10x less compute than training from scratch. Also evaluated
   on WILDS (wildlife, medical, agriculture).
+- **Teacher:** the standard DINOv2 self-distillation. The teacher is an EMA of the student
+  ("θ′ is updated using an exponential-moving average of the student's parameters θ"),
+  and both start from the pretrained DINOv2 weights (ViT-L without registers). Since
+  LoRA's B starts at zero, student = teacher = DINOv2 at step 0. The paper does not say
+  where the EMA applies. Only the trainable parts differ (the last block fully unfrozen,
+  LoRA rank 64 on Q and V of the other blocks, every norm), so an EMA over them equals an
+  EMA of the merged weights. The DINO / iBOT heads are not in the public checkpoints:
+  they are initialised from scratch, trained, then discarded. Only the unfrozen block,
+  LoRA and norms are kept (~6% of the encoder). *(summary)* EMA momentum 0.994 to 1.0
+  (cosine); effective batch 1024 (32 x 32 accumulation); up to 200k iterations; 224 px
+  global and 98 px local crops.
+- **Cost:** ~100 GPU hours on fMoW vs 960+ for full pre-training; 90 on Camelyon17.
+- **Linear-probe results:**
+  - fMoW: 76.9-77.5 vs DINOv2 67.6-69.0; DINOv2 pre-trained from scratch on fMoW: 54.3.
+  - Camelyon17 (histology): 94.4 vs 93.3.
+  - iWildCam: worse than DINOv2 (63.0 vs 66.0); the authors attribute this to a small
+    domain gap.
+- **Code:** project page samar-khanna.github.io/ExPLoRA; a code release is not confirmed.
 - **For us:** the parameter-efficient, label-free way to adapt DINOv2 to our slices.
+  The pieces we would add on top of the DINOv2 training code: a slice loader with a
+  foreground filter (Curia-2 collapsed without one), the 1-channel vs RGB choice, and
+  intensity windows per modality.
 
 ### RAD-DINO (Microsoft, arXiv 2401.10815; scaling study arXiv 2509.12818)
 
