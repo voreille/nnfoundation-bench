@@ -112,6 +112,13 @@ datasets" matches the 8 test rows; RSNA Spine and MRNet were used only for devel
   Intensities are the MedSAM2 uint8 0-255 rescaling, not the original values.
 - Label (ASSUMPTION): malignant (HCC, ICC, metastasis; 266) vs benign (232), from the
   dataset's own grouping. The challenge itself is 7-class.
+- Paper results (arXiv HTML, Table 14 full fine-tuning, Table 31 20 vs 100 epochs; AUROC,
+  95% CI): nnFoundation ViT 0.752 (0.714-0.786; 20 epochs 0.724), CNN 0.549, ViT scratch
+  0.690, CNN scratch 0.707, CURIA 0.729, CTFM 0.723, VISTA3D 0.767, MERLIN 0.774 (best),
+  VOCO 0.731, SwinUNETR 0.675, MISFM 0.500. **The paper's task is most likely the 7-class
+  one:** the constant model (MISFM) has AUPRC 0.143 = 1/7, so the AUROC is a one-vs-rest
+  macro average over 7 classes. Not comparable with our binary target. Phases / channels
+  used are not stated (Table 9: "pathology", 498 cases).
 
 ### `stoic_<severe|covid>` (paper: test dataset, target not given)
 - Data: STOIC 2021 public training set, 2000 CT (.mha, HU), `metadata/reference.csv`.
