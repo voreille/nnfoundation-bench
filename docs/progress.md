@@ -1327,3 +1327,19 @@ None yet.
   (`docs/literature.md`). The SSL3D challenge's 3D DINOv2 (team "gamma", Primus-M) has no
   CLS token and no registers, but keeps the DINO loss and KoLeo on the mean of the patch
   tokens. Frozen probe of that checkpoint added to the backlog.
+
+### 2026-11-27
+- Light fine-tuning (D43) of DINOv2 on `lld_mmri_malignant_delay`, 5 splits (host, GPU 1,
+  three runs in parallel, 2-5 h each). Test AUROC, mean ± std:
+  - L2 LoRA + ROI attention, K = 16: 0.907 ± 0.021 (0.918 0.914 0.885 0.881 0.937)
+  - L3 head only + ROI attention: 0.903 ± 0.014 (0.913 0.893 0.905 0.882 0.921)
+  - L1 LoRA + CLS attention (AnyMC3D as published): 0.722 ± 0.040
+  - for reference, frozen ROI mean B2 0.899 ± 0.016, F2 0.867 ± 0.013.
+
+  L2 and L3 are level with B2 (+0.008, +0.004; L2 above on 4 of 5 splits, L3 on 5 of 5 by
+  0.001-0.018): learning the pooling or adapting the backbone adds little over the frozen
+  ROI mean on this task. CLS attention over all slices is far below, close to the
+  whole-crop probe B1 (0.692): the ROI, not the fine-tuning, carries the signal. LoRA
+  overfits fast (train focal loss -> 0; best val epoch 1-9 on 4 of 5 splits), so the
+  50-case val selection does most of the work. ~25-90 s per epoch depending on the
+  parallel load, 2-5 GB GPU.
