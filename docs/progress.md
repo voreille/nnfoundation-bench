@@ -26,7 +26,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 | `rsna_spine_fracture` | 2019 studies unpacked on the NAS, checked (961 positive) | prepare on the host stopped at 1792 of 2019 (tmux session killed 2026-11-18 08:13); rerun resumes | none yet |
 | `upenn_os_*` (4 sequences) | 452 patients on the NAS (`UPENN_GBM`) + OS labels placed by hand (`GBM-UPENN-OS`), all 4 sequences, a mask for each (145 expert) | all 4 prepared on the host: 452 cases, 226 survived 1 year, no failures, no missing ROI; identical labels and splits (D31) | probes, radiomics, age reference, Cox / C-index (D32), fusion (`upenn_os_fused`) done |
 | `hecktor22_rfs_pet`, `hecktor22_rfs_ct` | HECKTOR 2022 challenge on the NAS (training + test with ground truth, `data/raw/HECKTOR2022/`), 827 patients with RFS, all CT, PET and masks present | labels checked on real data (714 labelled, 692 with GTVp); prepare both prepared on the host: 692 cases, 134 positive, 22 without GTVp excluded, no failures; identical labels and splits (D34) | probes, radiomics, age / age+HPV / centre references, Cox / C-index done; official challenge split (`_official`, D37) done |
-| `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 (1228 scans) / MRI v2.0.0 (616) on the NAS, linked in the shared data root | both prepared on the host: CT 70,976 (scan, organ) samples, 98 classes; MRI 8,858 samples, 50 classes; no failures (D43) | frozen probes F1-F3 done, 5 folds and official split |
+| `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 (1228 scans) / MRI v2.0.0 (616) on the NAS, linked in the shared data root | both prepared on the host: CT 70,976 (scan, organ) samples, 98 classes; MRI 8,858 samples, 50 classes; no failures (D43); 2D slice encoders and radiomics on physical-unit organ crops: code + unit tests (D44), host smoke test pending | frozen probes F1-F3 done, 5 folds and official split |
 | `brats_gbm_*` (4 sequences) | 1809 scans on the NAS, 1621 with seg; metadata xlsx read | all 4 prepared on the host: 632 cases, 384 GBM, no failures, no missing ROI; identical labels and splits (D28) | probes, radiomics, site and age references, fusion (`brats_gbm_fused`) done |
 
 Next steps:
@@ -57,6 +57,10 @@ Next steps:
 11. TotalSegmentator organ recognition (D43): frozen probes done (ViT ROI pooling 0.93 CT /
    0.89 MRI balanced accuracy). Next: per-class confusion (which organs the CNN mixes up),
    then fine-tuning if we want the Curia-2 comparison beyond probes.
+   2D slice encoders and radiomics (D44, rows B, C, R1): code done. On lxbelwahoo, smoke
+   test first on a 2-scan copy of the task, then e.g.
+   `MODELS="curia2 dinov2" scripts/run_probes.sh totalseg_mri_organs` (radiomics runs by
+   default). CT is ~71k samples: 7-14 h per slice encoder, so pick models.
 12. MRNet: prepare and run `mrnet_abnormal_sagittal` first (closest to the paper's
    "pathology"). Each task needs about 12 GB in `data/processed`. See D12.
 13. 2D baseline DINOv2 slice by slice (B1-B6, D38, branch `dinov2-2d-baseline`): code
@@ -1337,6 +1341,10 @@ None yet.
   ViT 0.572 -> 0.893 (F2), CNN 0.256 -> 0.467. Official split (CT 1082 / 57 / 89 scans):
   ViT F3 0.950 CT, 0.916 MRI. Macro AUROC is near 1 for the ViT (0.996-1.000), so balanced
   accuracy is the informative metric. Tables generated on lxbelwahoo (organ blocks only).
+- Issue #6 (D44): the 2D slice encoders (DINOv2, Curia, Curia-2) and radiomics R1 now run on
+  the organ tasks, on the organ's 192³ crop mapped back to HU / MR units in memory
+  (`organ_crop_units`). The multiclass blocks show R1, B and C rows once they have results.
+  Unit tests on synthetic scans; host smoke test pending.
 - CT-FM (#7, D45): `modeling/ctfm.py`, models `ctfm` (192³ crop) and `ctfm_native` (CT-FM's
   24 x 128 x 128 patch at 3 mm), rows G1-G6 in the design, Cox and multiclass grids. Loaded
   with MONAI (new dependency `monai>=1.4`); the checkpoint header matches `SegResEncoder`

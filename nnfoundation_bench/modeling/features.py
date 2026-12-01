@@ -16,7 +16,8 @@ CT-FM (``ctfm``, ``ctfm_native``, D45; ``ctfm.py``), also on the QC crops.
 
 Organ tasks (D43) store whole scans: ``extract`` cuts each organ's 192^3 crop from the scan
 at extract time (``organ_crop``) and ``probe`` fits a multinomial logistic regression,
-scored by balanced accuracy, accuracy and macro one-vs-rest AUROC.
+scored by balanced accuracy, accuracy and macro one-vs-rest AUROC. The 2D slice encoders get
+that crop mapped back to physical units instead (``organ_crop_units``, D44).
 """
 
 import json
@@ -249,6 +250,16 @@ class LazyVolume:
         return self.array[(0, *key)]
 
 
+class _PhysicalUnits:
+    """(z, y, x) view of a z-scored volume in physical units: ``image_z[key] * std + mean``."""
+
+    def __init__(self, image_z, mean: float, std: float):
+        self.image_z, self.mean, self.std = image_z, np.float32(mean), np.float32(std)
+
+    def __getitem__(self, key: tuple[slice, ...]) -> np.ndarray:
+        return self.image_z[key] * self.std + self.mean
+
+
 def organ_bbox(mask: np.ndarray, organ: int) -> tuple[slice, slice, slice]:
     """Bounding box (slices) of ``mask == organ``; ValueError if the organ is absent."""
     inside = mask == organ
@@ -298,26 +309,71 @@ def _crop_cases(root: Path, cases: list[str], images: bool = True):
         yield case, image, _read_b2nd(root / "masks" / f"{case}.b2nd")[0], {}
 
 
-def _organ_cases(root: Path, cases: list[str]):
-    """(case, organ crop (1, 192^3), organ mask, {roi_inside}) of an organ task: one scan
-    at a time, its image read lazily, crops padded with the scan's z-scored pad value."""
+def organ_crop_units(
+    image_z,
+    mask: np.ndarray,
+    organ: int,
+    mean: float,
+    std: float,
+    pad: float,
+    size: int = CROP_SIZE[0],
+    bbox: tuple[slice, slice, slice] | None = None,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """``organ_crop`` of a z-scored scan, mapped back to physical units (HU / MR):
+    ``image_z * std + mean`` inside the scan and ``pad`` (physical units) outside, for the
+    2D slice encoders and radiomics, which need the absolute scale (D44)."""
+    return organ_crop(_PhysicalUnits(image_z, mean, std), mask, organ, size, pad, bbox)
+
+
+def organ_samples(root: Path, cases: list[str]) -> pd.DataFrame:
+    """``labels.csv`` rows (``scan_id``, ``organ``...) of ``cases`` of an organ task, indexed
+    by ``case_id``, in the order of ``cases``."""
+    labels = pd.read_csv(root / "labels.csv", dtype={"case_id": str, "scan_id": str})
+    return labels.set_index("case_id").loc[cases]
+
+
+def _organ_cases(root: Path, cases: list[str], units: bool = False):
+    """(case, organ crop, organ mask, {roi_inside}) of an organ task: one scan at a time,
+    its image read lazily. The crop is z-scored (1, 192^3), padded with the scan's z-scored
+    pad value, or with ``units`` in physical units (192^3), padded with the task's
+    ``pad_value`` (``organ_crop_units``)."""
     from scipy.ndimage import find_objects
 
-    labels = pd.read_csv(root / "labels.csv", dtype={"case_id": str, "scan_id": str})
-    labels = labels.set_index("case_id").loc[cases]
     organs = pd.read_csv(root / "organs.csv", dtype={"scan_id": str})
     label_ids = organs.set_index(["scan_id", "organ"])["label_id"]
-    pad_z = pd.read_csv(root / "scans.csv", dtype={"scan_id": str}).set_index("scan_id")["pad_z"]
-    for scan, samples in labels.groupby("scan_id", sort=True):
+    scans = pd.read_csv(root / "scans.csv", dtype={"scan_id": str}).set_index("scan_id")
+    pad_value = get_task(root.name).pad_value if units else None
+    for scan, samples in organ_samples(root, cases).groupby("scan_id", sort=True):
+        row = scans.loc[scan]
         image = LazyVolume(root / "images" / f"{scan}.b2nd")
         mask = _read_b2nd(root / "masks" / f"{scan}.b2nd")[0]
         boxes = find_objects(mask)
         for case, organ in samples["organ"].items():
             label_id = int(label_ids[(scan, organ)])
-            crop, organ_mask, inside = organ_crop(
-                image, mask, label_id, pad=float(pad_z[scan]), bbox=boxes[label_id - 1]
-            )
-            yield case, crop[None], organ_mask, {"roi_inside": np.float32(inside)}
+            box = boxes[label_id - 1]
+            if units:
+                crop, organ_mask, inside = organ_crop_units(
+                    image, mask, label_id, float(row["mean"]), float(row["std"]), pad_value,
+                    bbox=box,
+                )  # fmt: skip
+            else:
+                crop, organ_mask, inside = organ_crop(
+                    image, mask, label_id, pad=float(row["pad_z"]), bbox=box
+                )
+                crop = crop[None]
+            yield case, crop, organ_mask, {"roi_inside": np.float32(inside)}
+
+
+def _slice_map_array(volume: np.ndarray, modality: str, model, encoder, device: str):
+    """Slice-wise 2D feature map (a tensor on ``device``) of a (z, y, x) volume in HU /
+    SUV / MR units (the z-scored arrays lose the absolute scale the CT and PET windows
+    need)."""
+    from nnfoundation_bench.modeling import slice_features
+
+    prepared = slice_features.prepare(volume, modality, encoder)
+    return slice_features.slice_feature_map(
+        model, prepared, encoder.planes, device, to_numpy=False, encoder=encoder
+    )
 
 
 def _qc_crop(task: str, case: str, shape) -> np.ndarray:
@@ -333,14 +389,9 @@ def _qc_crop(task: str, case: str, shape) -> np.ndarray:
 
 
 def _slice_map(task: str, case: str, model, encoder, device: str, shape):
-    """Slice-wise 2D feature map of one case (a tensor on ``device``), from its QC crop."""
-    from nnfoundation_bench.modeling.slice_features import prepare, slice_feature_map
-
+    """``_slice_map_array`` of one case's QC crop (``data/interim/<task>/images/``)."""
     crop = _qc_crop(task, case, shape)
-    volume = prepare(crop, get_task(task).modality, encoder)
-    return slice_feature_map(
-        model, volume, encoder.planes, device, to_numpy=False, encoder=encoder
-    )
+    return _slice_map_array(crop, get_task(task).modality, model, encoder, device)
 
 
 @app.command()
@@ -362,10 +413,10 @@ def extract(
 
     slice_encoder = SLICE_ENCODERS.get(model)
     ctfm_input = CTFM_MODELS.get(model)
-    if (slice_encoder or ctfm_input) and is_organ_task(task):
-        kind = "2D slice encoders" if slice_encoder else "CT-FM"
+    organ = is_organ_task(task)
+    if ctfm_input and organ:
         raise typer.BadParameter(
-            f"{task} is an organ task: {kind} do not support organ tasks yet",
+            f"{task} is an organ task: CT-FM does not support organ tasks yet",
             param_hint="--model",
         )
     root = PROCESSED_DATA_DIR / task
@@ -392,14 +443,18 @@ def extract(
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
-    if slice_encoder or ctfm_input:  # these read the QC crops, not the z-scored images
-        samples = _crop_cases(root, todo, images=False)
-    else:
-        samples = (_organ_cases if is_organ_task(task) else _crop_cases)(root, todo)
+    if organ:  # 2D slice encoders: organ crops in physical units, cut in memory
+        samples = _organ_cases(root, todo, units=bool(slice_encoder))
+    else:  # 2D slice encoders and CT-FM read the QC crops, not the z-scored images
+        samples = _crop_cases(root, todo, images=not (slice_encoder or ctfm_input))
     for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
         margin = None
         if slice_encoder:
-            fmap = _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
+            fmap = (
+                _slice_map_array(array, modality, encoder, slice_encoder, device)
+                if organ
+                else _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
+            )
         elif ctfm_input:
             unit = ctfm.to_unit(_qc_crop(task, case, mask.shape), modality)
             # The ROI + 10 mm comes from the whole crop: ROI voxels just outside the view

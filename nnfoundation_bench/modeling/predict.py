@@ -414,6 +414,7 @@ def design_table(
     headers: dict[str, str] | None = None,
     designs: dict | None = None,
     ref: str | None = "group_prior",
+    always: tuple[str, ...] = ("F1", "F2", "F3", "T1", "T1-last", "R1"),
 ) -> str:
     """Markdown grid: one row per design, one column per task, cells ``CNN / ViT``
     (one value for model-independent rows such as radiomics).
@@ -421,6 +422,7 @@ def design_table(
     ``kinds`` gives each task's probe kind (default ``logreg``), ``headers`` its column
     title (default the task name). Rows without any run in these tasks are left out.
     ``designs`` defaults to ``DESIGN_RUNS``; ``ref`` (last row) is left out when None.
+    Rows in ``always`` are shown even without runs.
     """
     kinds, headers = kinds or {}, headers or {}
     titles = [headers.get(t, t) for t in summaries]
@@ -433,7 +435,7 @@ def design_table(
             names = [run(p)] if single else [run(m, p) for m in models]
             found |= any(n in s for n in names)
             cells.append(" / ".join(s.get(n, "-") for n in names))
-        if found or design in ("F1", "F2", "F3", "T1", "T1-last", "R1"):
+        if found or design in always:
             lines.append(f"| {design} | " + " | ".join(cells) + " |")
     if ref is not None:
         cells = [s.get(ref, "n/a") for s in summaries.values()]
@@ -570,11 +572,11 @@ def runs_table(
     return "\n".join(lines)
 
 
-# Organ tasks (D43): F1-F3 probes, three metrics per task (``<!-- generated: multiclass -->``).
-# G1-G6 (CT-FM, D45) stay empty until CT-FM supports organ tasks (#6): rows without results
-# are left out of the grid.
+# Organ tasks (D43): F1-F3 probes, radiomics (R1), the 2D slice encoders (B, C rows; D44) and
+# CT-FM (G rows, D45; empty while CT-FM refuses organ tasks), three metrics per task
+# (``<!-- generated: multiclass -->``).
 MULTICLASS_DESIGNS = {
-    k: DESIGN_RUNS[k] for k in ("F1", "F2", "F3", *(f"G{i}" for i in range(1, 7)))
+    k: run for k, run in DESIGN_RUNS.items() if k in ("F1", "F2", "F3", "R1") or k[0] in "BCG"
 }
 MULTICLASS_METRICS = {
     "balanced_accuracy": "balanced accuracy",
@@ -584,15 +586,17 @@ MULTICLASS_METRICS = {
 
 
 def multiclass_table(tasks: list[str]) -> str:
-    """F1-F3 (and G1-G6 with CT-FM results) grid of organ tasks: one column per (task,
-    metric), cells ``CNN / ViT``."""
+    """Design grid of organ tasks: one column per (task, metric), cells ``CNN / ViT`` (one
+    value for model-independent rows). F1-F3 always, other rows only with results."""
     summaries, headers = {}, {}
     for task in tasks:
         for key, label in MULTICLASS_METRICS.items():
             column = f"{task}:{key}"
             summaries[column] = format_stats(metric_stats(task, key))
             headers[column] = f"{task} ({label})"
-    return design_table(summaries, headers=headers, designs=MULTICLASS_DESIGNS, ref=None)
+    return design_table(
+        summaries, headers=headers, designs=MULTICLASS_DESIGNS, ref=None, always=("F1", "F2", "F3")
+    )
 
 
 # Generated blocks in a markdown file (task patterns are shell globs, default: all):

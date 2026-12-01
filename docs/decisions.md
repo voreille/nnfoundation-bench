@@ -876,6 +876,33 @@ Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ou
   labels. Probe fitting on ~45k CT samples x 1056 dims x 98 classes may be slow; a cap per
   class would then be the first lever.
 
+## D44. Organ tasks: 2D slice encoders and radiomics on physical-unit organ crops (active, 2026-12-01)
+Supersedes the radiomics refusal of D43 (and the 2D slice encoders' refusal on organ tasks);
+the rest of D43 stands.
+- **Choice:** the 2D slice encoders (DINOv2, Curia, Curia-2; B and C rows, D38-D42) and the
+  radiomics baseline (R1) run on the organ tasks (D43). Both need intensities in physical
+  units (CT windows, fixed radiomics bin width), while organ tasks store only z-scored whole
+  scans. The organ's 192³ crop is cut in memory as for the 3D encoders and mapped back with
+  the scan's `scans.csv` statistics, `z * std + mean`, padded with the task's `pad_value`
+  (CT -1024 HU, MR 0) outside the scan (`features.organ_crop_units`). Only pooled features
+  (`features/<model>/`) and radiomics values (`radiomics/original/`) are written.
+  - **Slice encoders:** same poolings as on other tasks (plain and `_l2`, D39) plus
+    `roi_inside`, on the organ mask of the crop.
+  - **Radiomics:** 107 original features in the organ mask of the same 192³ crop at 1 mm, so
+    an organ larger than the crop is truncated for every method alike. One worker job per
+    scan reads the scan lazily and writes one JSON per sample.
+  - **Probe:** the multinomial organ probe (D43); radiomics `--corr-threshold` is allowed,
+    `--classifier enet` is refused (the organ probe has no elastic net).
+  - `<!-- generated: multiclass -->` blocks show R1, B and C rows when they have results;
+    F1-F3 are always shown.
+- **Why:** organ recognition has the same comparison rows as the other tasks, at no disk
+  cost: the inverse z-score is exact up to float32 rounding (well below 1e-3 HU).
+- **Rejected:** storing the scans again in HU / MR units (another ~183 GB); storing organ
+  crops (~3 TB); radiomics on the whole organ in the full scan (would differ from the crop
+  every encoder sees when the organ is larger than 192 mm).
+- **Open:** run time on CT (~71k samples): ~0.3-0.7 s per sample per slice encoder, so
+  7-14 h per model; radiomics hours on CPU. A cap per class (backlog) is the lever if needed.
+
 ## D45. CT-FM: a second 3D foundation model as a frozen encoder (active, 2026-12-01)
 - **Choice:** models `ctfm` and `ctfm_native`: CT-FM (Pai et al., arXiv:2501.09001; MONAI
   `SegResEncoder`, 77.8M parameters, SimCLR-style intra-sample contrastive pre-training on

@@ -14,6 +14,10 @@
 #                               "original filtered" adds the dropped filtered set, D25)
 #   JOBS=32                     radiomics worker processes
 #
+# Organ tasks (totalseg_*, D43, D44): MODELS may also hold 2D slice encoders (dinov2, curia,
+# curia2, ...) and radiomics runs on them too; the covariate, centre and Cox steps are
+# skipped (their labels.csv has no group / age / time column).
+#
 # Safe to rerun: features already extracted are skipped; probes are cheap and refitted.
 set -euo pipefail
 

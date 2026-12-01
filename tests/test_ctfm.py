@@ -809,7 +809,9 @@ def test_existing_design_rows_are_unchanged():
 
     assert [k for k in DESIGN_RUNS if k not in G_RUNS] == EXISTING_DESIGN_ROWS
     assert [k for k in COX_DESIGN_RUNS if k not in G_RUNS] == EXISTING_COX_ROWS
-    assert [k for k in MULTICLASS_DESIGNS if k not in G_RUNS] == ["F1", "F2", "F3"]
+    # Organ tasks also show R1 and the 2D slice encoders' B and C rows since #6 (D44).
+    bc_rows = [k for k in EXISTING_DESIGN_ROWS if k[0] in "BC"]
+    assert [k for k in MULTICLASS_DESIGNS if k not in G_RUNS] == ["F1", "F2", "F3", "R1", *bc_rows]
     ids = design_ids()
     assert ids["cnn_frozen_mean_logreg"] == "F1" and ids["vit_frozen_roi_mean_logreg"] == "F2"
     assert ids["dinov2_3p_frozen_roi_margin_mean_logreg"] == "B6"

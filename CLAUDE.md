@@ -85,7 +85,8 @@ code skips work that is already done.
   (scan, organ), `case_id = <scan>__<organ>`. `prepare` stores whole scans + label maps
   (`scans.csv`, `organs.csv`), `extract` crops per organ in memory, `probe` is multinomial
   (balanced accuracy; `<!-- generated: multiclass <tasks> -->`). Probe-only: other commands
-  refuse them. Run probes with `RADIOMICS=""`.
+  refuse them. Slice encoders and radiomics see the organ crop in HU / MR units
+  (`organ_crop_units`: `z * std + mean`, D44); radiomics `--classifier enet` is refused.
 - **Survival tasks** (`labels.csv` has `time`, `event`; HECKTOR 2022 RFS): every probe is a
   ridge Cox model, runs end in `_cox`, and the metric is the C-index (`cindex`), plus a
   within-centre C-index (D27). Code in `modeling/survival.py`.

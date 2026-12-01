@@ -497,17 +497,6 @@ def test_organ_refusal_names_ct_fm_and_does_not_touch_the_model(tmp_path, monkey
     assert fake.builds == []
 
 
-def test_slice_encoder_organ_refusal_message_is_unchanged(tmp_path, monkeypatch):
-    import typer
-
-    from tests.test_features import _write_scan_layout
-
-    _patch_data_dirs(tmp_path, monkeypatch)
-    _write_scan_layout(tmp_path / "processed" / ORGAN_TASK)
-    with pytest.raises(typer.BadParameter, match="2D slice encoders do not support organ"):
-        _extract(ORGAN_TASK, "dinov2")
-
-
 def test_extract_dinov2_still_reads_the_qc_crop_and_adds_l2_poolings(tmp_path, monkeypatch):
     """Regression for the ``_qc_crop`` refactor of the 2D slice path."""
     import torch
