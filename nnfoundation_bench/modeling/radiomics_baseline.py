@@ -218,6 +218,8 @@ def extract(
         jobs_args = [
             (root, list(group.index), out_dir, settings, image_types) for _, group in scans
         ]
+        unit = "scan"
+        logger.info(f"{len(jobs_args)} scans (one worker job each)")
     else:
         worker, source = _extract_to_file, "QC crops in data/interim/<task> (1 mm, physical units)"
         jobs_args = [
@@ -225,9 +227,10 @@ def extract(
              out_dir / f"{c}.json", settings, image_types)
             for c in todo
         ]  # fmt: skip
+        unit = "case"
     errors = []
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        for job_errors in tqdm(pool.map(worker, jobs_args), total=len(jobs_args)):
+        for job_errors in tqdm(pool.map(worker, jobs_args), total=len(jobs_args), unit=unit):
             for error in job_errors:
                 logger.error(error)
                 errors.append(error)
