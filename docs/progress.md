@@ -12,7 +12,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 
 **Target: HECKTOR HPV classification at AUROC ≥ 0.99.**
 
-## Current status (2026-11-26)
+## Current status (2026-12-01)
 
 | Task | Data | Pipeline | Results |
 |------|------|----------|---------|
@@ -25,7 +25,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 | `rsna_spine_fracture` | 2019 studies unpacked on the NAS, checked (961 positive) | prepare on the host stopped at 1792 of 2019 (tmux session killed 2026-11-18 08:13); rerun resumes | none yet |
 | `upenn_os_*` (4 sequences) | 452 patients on the NAS (`UPENN_GBM`) + OS labels placed by hand (`GBM-UPENN-OS`), all 4 sequences, a mask for each (145 expert) | all 4 prepared on the host: 452 cases, 226 survived 1 year, no failures, no missing ROI; identical labels and splits (D31) | probes, radiomics, age reference, Cox / C-index (D32), fusion (`upenn_os_fused`) done |
 | `hecktor22_rfs_pet`, `hecktor22_rfs_ct` | HECKTOR 2022 challenge on the NAS (training + test with ground truth, `data/raw/HECKTOR2022/`), 827 patients with RFS, all CT, PET and masks present | labels checked on real data (714 labelled, 692 with GTVp); prepare both prepared on the host: 692 cases, 134 positive, 22 without GTVp excluded, no failures; identical labels and splits (D34) | probes, radiomics, age / age+HPV / centre references, Cox / C-index done; official challenge split (`_official`, D37) done |
-| `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 / MRI v2.0.0 (Zenodo), to place by hand under `data/raw/totalsegmentator_<ct\|mri>/` | scan layout, extract-time organ crops and multi-class probe unit-tested on synthetic scans (D38); smoke test on real scans pending | none yet |
+| `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 (1228 scans) / MRI v2.0.0 (616) on the NAS, linked in the shared data root | both prepared on the host: CT 70,976 (scan, organ) samples, 98 classes; MRI 8,858 samples, 50 classes; no failures (D38) | frozen probes F1-F3 done, 5 folds and official split |
 | `brats_gbm_*` (4 sequences) | 1809 scans on the NAS, 1621 with seg; metadata xlsx read | all 4 prepared on the host: 632 cases, 384 GBM, no failures, no missing ROI; identical labels and splits (D28) | probes, radiomics, site and age references, fusion (`brats_gbm_fused`) done |
 
 Next steps:
@@ -51,9 +51,9 @@ Next steps:
    the FOV sweep.
 9. LLD-MMRI late fusion over the phases (M2-M4, D14, D15, D30): `nnfb-features fuse` is ready.
 10. KiTS Liver full run (background, paper reproduction).
-11. TotalSegmentator organ recognition (D38): download and unzip both Zenodo records, smoke-test
-   `prepare` + `extract` on 2 scans, then `RADIOMICS="" scripts/run_probes.sh totalseg_ct_organs`
-   (and MRI), then `prepare totalseg_<ct|mri>_organs_official` and its probes.
+11. TotalSegmentator organ recognition (D38): frozen probes done (ViT ROI pooling 0.93 CT /
+   0.89 MRI balanced accuracy). Next: per-class confusion (which organs the CNN mixes up),
+   then fine-tuning if we want the Curia-2 comparison beyond probes.
 12. MRNet: prepare and run `mrnet_abnormal_sagittal` first (closest to the paper's
    "pathology"). Each task needs about 12 GB in `data/processed`. See D12.
 
@@ -929,8 +929,20 @@ AUROC, within-centre AUROC, C-index, within-centre C-index, then every fused run
 
 Balanced accuracy, accuracy and macro one-vs-rest AUROC; cells `CNN / ViT`.
 
-<!-- generated: multiclass totalseg_* -->
-No results yet.
+<!-- generated: multiclass totalseg_ct_organs* -->
+| ID | totalseg_ct_organs (balanced accuracy) | totalseg_ct_organs (accuracy) | totalseg_ct_organs (macro AUROC) | totalseg_ct_organs_official (balanced accuracy) | totalseg_ct_organs_official (accuracy) | totalseg_ct_organs_official (macro AUROC) |
+|----|---|---|---|---|---|---|
+| F1 | 0.567 ± 0.003 / 0.748 ± 0.005 | 0.561 ± 0.004 / 0.748 ± 0.006 | 0.984 ± 0.000 / 0.995 ± 0.000 | 0.633 (n=1) / 0.819 (n=1) | 0.636 (n=1) / 0.822 (n=1) | 0.991 (n=1) / 0.998 (n=1) |
+| F2 | 0.741 ± 0.005 / 0.910 ± 0.002 | 0.741 ± 0.005 / 0.909 ± 0.002 | 0.991 ± 0.000 / 0.999 ± 0.000 | 0.800 (n=1) / 0.934 (n=1) | 0.799 (n=1) / 0.936 (n=1) | 0.995 (n=1) / 0.999 (n=1) |
+| F3 | 0.756 ± 0.006 / 0.929 ± 0.001 | 0.755 ± 0.006 / 0.928 ± 0.002 | 0.992 ± 0.000 / 0.999 ± 0.000 | 0.806 (n=1) / 0.950 (n=1) | 0.807 (n=1) / 0.950 (n=1) | 0.995 (n=1) / 1.000 (n=1) |
+<!-- end generated -->
+
+<!-- generated: multiclass totalseg_mri_organs* -->
+| ID | totalseg_mri_organs (balanced accuracy) | totalseg_mri_organs (accuracy) | totalseg_mri_organs (macro AUROC) | totalseg_mri_organs_official (balanced accuracy) | totalseg_mri_organs_official (accuracy) | totalseg_mri_organs_official (macro AUROC) |
+|----|---|---|---|---|---|---|
+| F1 | 0.256 ± 0.009 / 0.572 ± 0.008 | 0.248 ± 0.014 / 0.544 ± 0.015 | 0.849 ± 0.005 / 0.963 ± 0.002 | 0.389 (n=1) / 0.647 (n=1) | 0.357 (n=1) / 0.612 (n=1) | 0.898 (n=1) / 0.976 (n=1) |
+| F2 | 0.440 ± 0.009 / 0.893 ± 0.010 | 0.461 ± 0.007 / 0.907 ± 0.007 | 0.899 ± 0.008 / 0.997 ± 0.001 | 0.545 (n=1) / 0.909 (n=1) | 0.553 (n=1) / 0.927 (n=1) | 0.939 (n=1) / 0.998 (n=1) |
+| F3 | 0.467 ± 0.012 / 0.879 ± 0.014 | 0.483 ± 0.011 / 0.879 ± 0.010 | 0.910 ± 0.006 / 0.996 ± 0.001 | 0.555 (n=1) / 0.916 (n=1) | 0.568 (n=1) / 0.920 (n=1) | 0.943 (n=1) / 0.999 (n=1) |
 <!-- end generated -->
 
 ### kits_liver
@@ -1136,3 +1148,13 @@ None yet.
   and ~26 of 118 masks per scan). `preprocessing.read_image` now reads such files with nibabel and
   the nearest orthonormal direction (corner shift < 0.05 mm); nibabel declared as a dependency.
   Rerun: 4 scans, 124 samples, 79 classes, no failures.
+
+### 2026-12-01
+- TotalSegmentator organ tasks run on lxbelwahoo. Prepare: CT 1228 scans, 70,976 samples, 98
+  classes; MRI 616 scans, 8,858 samples, 50 classes; no failures, no class excluded (CT took
+  8.6 h, 25 s per scan). `extract` was 4x faster after bounding the ROI dilation (CNN 4.3,
+  ViT 1.7 samples/s). Frozen probes, 5 folds: ViT far ahead of the CNN, and ROI pooling
+  matters most: CT balanced accuracy 0.748 -> 0.929 (ViT F1 -> F3), CNN 0.567 -> 0.756; MRI
+  ViT 0.572 -> 0.893 (F2), CNN 0.256 -> 0.467. Official split (CT 1082 / 57 / 89 scans):
+  ViT F3 0.950 CT, 0.916 MRI. Macro AUROC is near 1 for the ViT (0.996-1.000), so balanced
+  accuracy is the informative metric. Tables generated on lxbelwahoo (organ blocks only).
