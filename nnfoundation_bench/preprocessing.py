@@ -2,7 +2,7 @@
 
 Output follows glovita's ``generic_3d_dataset`` format (see
 https://github.com/MIC-DKFZ/image_classification/blob/master/docs/nnfoundation.md).
-Organ tasks (D38) use a scan layout instead: whole scans at 1 mm plus a label map
+Organ tasks (D43) use a scan layout instead: whole scans at 1 mm plus a label map
 (``prepare_scan_task``), cropped per organ at extract time.
 """
 
@@ -610,7 +610,7 @@ def prepare_scan_task(
     n_splits: int = N_SPLITS,
     overwrite: bool = False,
 ) -> None:
-    """Build ``data/processed/<task>/`` of an organ task (scan layout, D38).
+    """Build ``data/processed/<task>/`` of an organ task (scan layout, D43).
 
     Processed::
 

@@ -165,7 +165,7 @@ datasets" matches the 8 test rows; RSNA Spine and MRNet were used only for devel
 
 ### `totalseg_<ct|mri>_organs` (not in the paper; Curia-2 organ recognition A1/A2)
 - Data: TotalSegmentator CT v2.0.1 (1228 scans, 117 structures) and MRI v2.0.0 (616 scans,
-  50 structures), expert masks for every structure (D38).
+  50 structures), expert masks for every structure (D43).
 - A sample is one (scan, organ): 192³ crop centred on the organ's bounding-box centre, cut at
   extract time from the whole scan (1 mm, LPS, z-scored with whole-scan mean/std like every
   other task). Pad: CT -1024 HU, MRI 0, z-scored with the scan's statistics.

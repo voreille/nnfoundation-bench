@@ -73,7 +73,12 @@ code skips work that is already done.
   logistic-regression probe per fold. Runs are named `<model>_frozen_<pooling>_logreg`.
   Tasks with named ROIs (HECKTOR 2022: GTVp, GTVn) also pool per ROI and as their
   concatenation (`gtvp_mean`, `gtvn_mean`, `roi_concat_mean`).
-- **Organ tasks** (`totalseg_<ct|mri>_organs[_official]`, D38): multi-class, one sample per
+  `--model dinov2|dinov2_3p` is the 2D natural-image baseline (D38, rows B1-B6): DINOv2
+  ViT-L slice by slice on the QC crops (axial, or 3 planes on 24³), same poolings and
+  probes. Code in `modeling/slice_features.py`; weights pinned in `weights.HUB_MODELS`.
+  `--model curia|curia_3p|curia2|curia2_3p` (`curia_512`, `curia2_512`: 512 px, D42): Curia / Curia-2 radiology 2D encoders, same
+  pipeline, Curia's own input normalisation (D40, rows C1-C12). Gated: `hf auth login` on the host.
+- **Organ tasks** (`totalseg_<ct|mri>_organs[_official]`, D43): multi-class, one sample per
   (scan, organ), `case_id = <scan>__<organ>`. `prepare` stores whole scans + label maps
   (`scans.csv`, `organs.csv`), `extract` crops per organ in memory, `probe` is multinomial
   (balanced accuracy; `<!-- generated: multiclass <tasks> -->`). Probe-only: other commands

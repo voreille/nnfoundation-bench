@@ -48,7 +48,7 @@ EFFECTIVE_BATCH_SIZE = 32
 WARMUP_FRACTION = 0.1
 WEIGHT_DECAY = 0.01
 
-# Organ tasks (D38): smallest organ volume (mm^3 = voxels at 1 mm) that becomes a sample;
+# Organ tasks (D43): smallest organ volume (mm^3 = voxels at 1 mm) that becomes a sample;
 # smaller ones are slivers at the edge of the field of view.
 MIN_ORGAN_MM3 = 1000
 

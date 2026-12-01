@@ -457,7 +457,9 @@ def test_extract_resumes_and_overwrite_recomputes(organ_env, monkeypatch):
     feats = out / "features" / "cnn"
     feats.mkdir(parents=True)
     done = "s0003__liver"
-    np.savez(feats / f"{done}.npz", mean=np.zeros(2), marker=np.ones(1))
+    # A finished file has every pooling (``extract`` redoes files that lack one).
+    pooled = {k: np.zeros(2) for k in features.POOLINGS}
+    np.savez(feats / f"{done}.npz", **pooled, marker=np.ones(1))
     features.extract(CT_TASK, model="cnn", device="cpu", save_maps=False, overwrite=False)
     assert len(seen) == 23
     assert "marker" in np.load(feats / f"{done}.npz").files  # left alone

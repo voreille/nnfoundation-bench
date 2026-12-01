@@ -55,7 +55,7 @@ def processed_task(task: str) -> str:
 
 
 def is_organ_task(task: str) -> bool:
-    """Whether TASK (or the source of a fused task) is a multi-class organ task (D38)."""
+    """Whether TASK (or the source of a fused task) is a multi-class organ task (D43)."""
     from nnfoundation_bench.datasets import TASKS
 
     registered = TASKS.get(processed_task(task))
@@ -69,6 +69,6 @@ def refuse_organ_tasks(*tasks: str, what: str) -> None:
     for task in tasks:
         if is_organ_task(task):
             raise typer.Exit(
-                f"{task} is a multi-class organ task (D38): {what} is not supported. "
+                f"{task} is a multi-class organ task (D43): {what} is not supported. "
                 "Organ tasks are probe-only: nnfb-features extract / probe."
             )

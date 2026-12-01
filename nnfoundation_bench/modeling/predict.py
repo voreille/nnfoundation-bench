@@ -55,7 +55,7 @@ def balanced_accuracy(labels: np.ndarray, pred: np.ndarray) -> float:
 
 
 def multiclass_metrics(labels: np.ndarray, proba: np.ndarray, classes) -> dict:
-    """Organ tasks (D38): balanced accuracy (headline), accuracy and macro one-vs-rest
+    """Organ tasks (D43): balanced accuracy (headline), accuracy and macro one-vs-rest
     AUROC over the classes present in ``labels`` (NaN with fewer than two). ``proba`` has
     one column per entry of ``classes``."""
     labels, classes = np.asarray(labels), np.asarray(classes)
@@ -256,6 +256,25 @@ def summarize(task: str) -> None:
     typer.echo(summary.to_string(float_format="%.4f"))
 
 
+def slice_rows(
+    prefix: str, models: tuple[str, ...], kind: str | None = None, first: int = 1
+) -> dict:
+    """Rows ``<prefix><first>``... for 2D slice encoders: whole crop, ROI and ROI + 10 mm
+    means per model (as F1-F3), in the order of ``models``. ``kind`` fixes the probe kind."""
+    return {
+        f"{prefix}{first - 1 + i + 3 * k}": (
+            lambda p, m=m, pool=pool: f"{m}_frozen_{pool}_{kind or p}"
+        )
+        for k, m in enumerate(models)
+        for i, pool in enumerate(("mean", "roi_mean", "roi_margin_mean"), start=1)
+    }
+
+
+# Curia (C1-C6: axial, 3 planes) and Curia-2 (C7-C12), 2D radiology encoders (D40).
+CURIA_MODELS = ("curia", "curia_3p", "curia2", "curia2_3p")
+# Axial slices at 512 px (D42): Curia (C13-C15), Curia-2 (C16-C18).
+CURIA_512_MODELS = ("curia_512", "curia2_512")
+
 # Design-benchmark rows (docs/progress.md) -> run name, given the pretrained model ``m``
 # and the probe kind ``p`` (``logreg``, or ``cox`` on survival tasks).
 DESIGN_RUNS = {
@@ -272,6 +291,14 @@ DESIGN_RUNS = {
     # R2-R5 (filtered set, correlation filter, elastic net) were dropped (D25); their past
     # runs still show in the runs tables.
     "R1": lambda p: f"radiomics_original_{p}",
+    # 2D natural-image baseline, DINOv2 ViT-L/14 slice by slice (D38): axial slices (B1-B3),
+    # axial + coronal + sagittal averaged on a 24^3 grid (B4-B6); same poolings as F1-F3.
+    **slice_rows("B", ("dinov2", "dinov2_3p")),
+    # B2 and B5 over L2-normalised tokens (D39).
+    "B8": lambda p: f"dinov2_frozen_roi_mean_l2_{p}",
+    "B9": lambda p: f"dinov2_3p_frozen_roi_mean_l2_{p}",
+    **slice_rows("C", CURIA_MODELS),
+    **slice_rows("C", CURIA_512_MODELS, first=13),
     # Late fusion of per-modality ROI-mean embeddings (D14, D30), on a fused task
     # (``nnfb-features fuse``): concatenation, mean, score stacking on val.
     "M2": lambda m, p: f"{m}_fused_concat_roi_mean_{p}",
@@ -285,8 +312,13 @@ DESIGN_RUNS = {
 }
 
 
+def model_independent(run) -> bool:
+    """Design row taking only the probe kind (one value per cell, e.g. radiomics)."""
+    return run.__code__.co_argcount - len(run.__defaults__ or ()) == 1
+
+
 def metric_key(task: str) -> str:
-    """metrics.json key of the task's main metric: ``balanced_accuracy`` (organ tasks, D38),
+    """metrics.json key of the task's main metric: ``balanced_accuracy`` (organ tasks, D43),
     ``cindex`` or ``auroc``."""
     if is_organ_task(task):
         return "balanced_accuracy"
@@ -390,7 +422,7 @@ def design_table(
     titles = [headers.get(t, t) for t in summaries]
     lines = ["| ID | " + " | ".join(titles) + " |", "|----|" + "---|" * len(summaries)]
     for design, run in (designs or DESIGN_RUNS).items():
-        single = run.__code__.co_argcount == 1
+        single = model_independent(run)
         cells, found = [], False
         for task, s in summaries.items():
             p = kinds.get(task, "logreg")
@@ -413,6 +445,11 @@ COX_DESIGN_RUNS = {
     "F2": lambda m, p: f"{m}_frozen_roi_mean_cox",
     "F3": lambda m, p: f"{m}_frozen_roi_margin_mean_cox",
     "R1": lambda p: "radiomics_original_cox",
+    **slice_rows("B", ("dinov2", "dinov2_3p"), "cox"),
+    "B8": lambda p: "dinov2_frozen_roi_mean_l2_cox",
+    "B9": lambda p: "dinov2_3p_frozen_roi_mean_l2_cox",
+    **slice_rows("C", CURIA_MODELS, "cox"),
+    **slice_rows("C", CURIA_512_MODELS, "cox", first=13),
     "ref-age": lambda p: "covariates_age_cox",
     "ref-age+hpv": lambda p: "covariates_age_hpv_cox",
     "ref-site": lambda p: "covariates_group_cox",
@@ -502,7 +539,7 @@ def design_ids(models: tuple[str, ...] = ("cnn", "vit"), kind: str = "logreg") -
     """Run name -> design ID (``F1``...), plus ``ref`` for ``group_prior``."""
     ids = {"group_prior": "ref"}
     for design, run in DESIGN_RUNS.items():
-        single = run.__code__.co_argcount == 1
+        single = model_independent(run)
         for name in [run(kind)] if single else [run(m, kind) for m in models]:
             ids[name] = design
     return ids
@@ -528,7 +565,7 @@ def runs_table(
     return "\n".join(lines)
 
 
-# Organ tasks (D38): F1-F3 probes, three metrics per task (``<!-- generated: multiclass -->``).
+# Organ tasks (D43): F1-F3 probes, three metrics per task (``<!-- generated: multiclass -->``).
 MULTICLASS_DESIGNS = {k: DESIGN_RUNS[k] for k in ("F1", "F2", "F3")}
 MULTICLASS_METRICS = {
     "balanced_accuracy": "balanced accuracy",
@@ -556,7 +593,7 @@ def multiclass_table(tasks: list[str]) -> str:
 #   <!-- generated: cindex-within [patterns...] -->  ...  <!-- end generated -->
 #   <!-- generated: adjusted <task> -->              ...  <!-- end generated -->
 #   <!-- generated: multiclass [patterns...] -->     ...  <!-- end generated -->
-# design / design-within / runs: binary and survival tasks; organ tasks (D38) only show in
+# design / design-within / runs: binary and survival tasks; organ tasks (D43) only show in
 # multiclass (balanced accuracy, accuracy, macro AUROC).
 # design-within: within-centre AUROC, for the tasks that have a group column.
 # cindex: C-index of the nnfb-cox probes (D32), for tasks with a binary label plus

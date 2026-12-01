@@ -1,4 +1,4 @@
-"""TotalSegmentator CT (v2.0.1) and MRI (v2.0.0): multi-class organ recognition (D38).
+"""TotalSegmentator CT (v2.0.1) and MRI (v2.0.0): multi-class organ recognition (D43).
 
 Curia-2 tasks A1/A2: given a 192^3 crop centred on one organ, predict which organ it is.
 Both datasets ship expert masks for every structure (``segmentations/<structure>.nii.gz``),
