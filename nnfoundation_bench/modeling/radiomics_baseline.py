@@ -20,14 +20,18 @@ from functools import partial
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import typer
 from loguru import logger
 from tqdm import tqdm
 
 from nnfoundation_bench.config import INTERIM_DATA_DIR, PROCESSED_DATA_DIR
 from nnfoundation_bench.datasets import get_task
-from nnfoundation_bench.modeling.features import _organ_cases, probe_folds, task_labels
+from nnfoundation_bench.modeling.features import (
+    _organ_cases,
+    organ_samples,
+    probe_folds,
+    task_labels,
+)
 from nnfoundation_bench.modeling.runs import is_organ_task
 from nnfoundation_bench.modeling.survival import probe_kind
 
@@ -206,14 +210,13 @@ def extract(
     modality = get_task(task).modality
     settings, image_types = extractor_settings(modality), FEATURE_SETS[features]
     cases, _, _ = task_labels(task)
-    qc_dir, out_dir = INTERIM_DATA_DIR / task, radiomics_dir(task, features)
+    out_dir = radiomics_dir(task, features)
     out_dir.mkdir(parents=True, exist_ok=True)
     todo = [c for c in cases if overwrite or not (out_dir / f"{c}.json").exists()]
     logger.info(f"{task} / radiomics {features}: {len(todo)} of {len(cases)} to extract")
     if is_organ_task(task):
         root = PROCESSED_DATA_DIR / task
-        scans = pd.read_csv(root / "labels.csv", dtype={"case_id": str, "scan_id": str})
-        scans = scans.set_index("case_id").loc[todo].groupby("scan_id", sort=True)
+        scans = organ_samples(root, todo).groupby("scan_id", sort=True)
         worker, source = _extract_scan_to_files, "organ crops in memory (physical units)"
         jobs_args = [
             (root, list(group.index), out_dir, settings, image_types) for _, group in scans
@@ -221,6 +224,7 @@ def extract(
         unit = "scan"
         logger.info(f"{len(jobs_args)} scans (one worker job each)")
     else:
+        qc_dir = INTERIM_DATA_DIR / task
         worker, source = _extract_to_file, "QC crops in data/interim/<task> (1 mm, physical units)"
         jobs_args = [
             (c, qc_dir / "images" / f"{c}.nii.gz", qc_dir / "masks" / f"{c}.nii.gz",

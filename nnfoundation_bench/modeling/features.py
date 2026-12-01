@@ -238,6 +238,16 @@ class LazyVolume:
         return self.array[(0, *key)]
 
 
+class _PhysicalUnits:
+    """(z, y, x) view of a z-scored volume in physical units: ``image_z[key] * std + mean``."""
+
+    def __init__(self, image_z, mean: float, std: float):
+        self.image_z, self.mean, self.std = image_z, np.float32(mean), np.float32(std)
+
+    def __getitem__(self, key: tuple[slice, ...]) -> np.ndarray:
+        return self.image_z[key] * self.std + self.mean
+
+
 def organ_bbox(mask: np.ndarray, organ: int) -> tuple[slice, slice, slice]:
     """Bounding box (slices) of ``mask == organ``; ValueError if the organ is absent."""
     inside = mask == organ
@@ -300,11 +310,14 @@ def organ_crop_units(
     """``organ_crop`` of a z-scored scan, mapped back to physical units (HU / MR):
     ``image_z * std + mean`` inside the scan and ``pad`` (physical units) outside, for the
     2D slice encoders and radiomics, which need the absolute scale (D44)."""
-    # NaN marks outside the scan (z-scored scans hold no NaN), so the pad is exact.
-    crop, organ_mask, inside = organ_crop(image_z, mask, organ, size, np.nan, bbox)
-    crop = crop * np.float32(std) + np.float32(mean)
-    crop[np.isnan(crop)] = pad
-    return crop, organ_mask, inside
+    return organ_crop(_PhysicalUnits(image_z, mean, std), mask, organ, size, pad, bbox)
+
+
+def organ_samples(root: Path, cases: list[str]) -> pd.DataFrame:
+    """``labels.csv`` rows (``scan_id``, ``organ``...) of ``cases`` of an organ task, indexed
+    by ``case_id``, in the order of ``cases``."""
+    labels = pd.read_csv(root / "labels.csv", dtype={"case_id": str, "scan_id": str})
+    return labels.set_index("case_id").loc[cases]
 
 
 def _organ_cases(root: Path, cases: list[str], units: bool = False):
@@ -314,13 +327,12 @@ def _organ_cases(root: Path, cases: list[str], units: bool = False):
     ``pad_value`` (``organ_crop_units``)."""
     from scipy.ndimage import find_objects
 
-    labels = pd.read_csv(root / "labels.csv", dtype={"case_id": str, "scan_id": str})
-    labels = labels.set_index("case_id").loc[cases]
     organs = pd.read_csv(root / "organs.csv", dtype={"scan_id": str})
     label_ids = organs.set_index(["scan_id", "organ"])["label_id"]
     scans = pd.read_csv(root / "scans.csv", dtype={"scan_id": str}).set_index("scan_id")
     pad_value = get_task(root.name).pad_value if units else None
-    for scan, samples in labels.groupby("scan_id", sort=True):
+    for scan, samples in organ_samples(root, cases).groupby("scan_id", sort=True):
+        row = scans.loc[scan]
         image = LazyVolume(root / "images" / f"{scan}.b2nd")
         mask = _read_b2nd(root / "masks" / f"{scan}.b2nd")[0]
         boxes = find_objects(mask)
@@ -328,14 +340,13 @@ def _organ_cases(root: Path, cases: list[str], units: bool = False):
             label_id = int(label_ids[(scan, organ)])
             box = boxes[label_id - 1]
             if units:
-                row = scans.loc[scan]
                 crop, organ_mask, inside = organ_crop_units(
                     image, mask, label_id, float(row["mean"]), float(row["std"]), pad_value,
                     bbox=box,
                 )  # fmt: skip
             else:
                 crop, organ_mask, inside = organ_crop(
-                    image, mask, label_id, pad=float(scans.loc[scan, "pad_z"]), bbox=box
+                    image, mask, label_id, pad=float(row["pad_z"]), bbox=box
                 )
                 crop = crop[None]
             yield case, crop, organ_mask, {"roi_inside": np.float32(inside)}
@@ -391,7 +402,7 @@ def extract(
     if not todo:
         return
 
-    roi_names = get_task(task).roi_names
+    roi_names, modality = get_task(task).roi_names, get_task(task).modality
     slice_encoder = SLICE_ENCODERS.get(model)
     organ = is_organ_task(task)
     if slice_encoder:
@@ -400,16 +411,21 @@ def extract(
         encoder = slice_features.build_slice_encoder(model, device)
         checkpoint = slice_features.checkpoint(model)
         # Organ tasks: crops in physical units cut in memory; others: the QC crops.
-        samples = _organ_cases(root, todo, units=True) if organ else _crop_cases(root, todo, False)
+        if organ:
+            samples = _organ_cases(root, todo, units=True)
+        else:
+            samples = _crop_cases(root, todo, images=False)
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
         samples = (_organ_cases if organ else _crop_cases)(root, todo)
     for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
-        if slice_encoder and organ:
-            fmap = _slice_map_array(array, get_task(task).modality, encoder, slice_encoder, device)
-        elif slice_encoder:
-            fmap = _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
+        if slice_encoder:
+            fmap = (
+                _slice_map_array(array, modality, encoder, slice_encoder, device)
+                if organ
+                else _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
+            )
         else:
             image = torch.from_numpy(array)[None]
             with torch.no_grad(), torch.autocast(torch.device(device).type, dtype=torch.bfloat16):
