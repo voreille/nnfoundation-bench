@@ -11,7 +11,8 @@ The encoder is built with glovita's ``nnFoundationEncoder`` (same weights and
 architecture as fine-tuning). glovita's head sees the mean of this feature map
 (``mean`` below); the other poolings are what we compare against it. The 2D baselines
 (``dinov2``, ``dinov2_3p``, D38) run slice by slice on the QC crops instead
-(``slice_features``) and are pooled and probed the same way.
+(``slice_features``) and are pooled and probed the same way, as is the 3D CT encoder
+CT-FM (``ctfm``, ``ctfm_native``, D45; ``ctfm.py``), also on the QC crops.
 
 Organ tasks (D43) store whole scans: ``extract`` cuts each organ's 192^3 crop from the scan
 at extract time (``organ_crop``) and ``probe`` fits a multinomial logistic regression,
@@ -30,6 +31,8 @@ from tqdm import tqdm
 
 from nnfoundation_bench.config import CROP_SIZE, INTERIM_DATA_DIR, PROCESSED_DATA_DIR, RESULTS_DIR
 from nnfoundation_bench.datasets import get_task
+from nnfoundation_bench.modeling import ctfm
+from nnfoundation_bench.modeling.ctfm import CTFM_MODELS
 from nnfoundation_bench.modeling.predict import (
     balanced_accuracy,
     binary_metrics,
@@ -52,8 +55,8 @@ from nnfoundation_bench.weights import MODELS, get_checkpoint
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
-# Frozen encoders: nnFoundation (3D) and the slice-wise 2D baselines (D38).
-FEATURE_MODELS = (*MODELS, *SLICE_ENCODERS)
+# Frozen encoders: nnFoundation (3D), the slice-wise 2D baselines (D38) and CT-FM (D45).
+FEATURE_MODELS = (*MODELS, *SLICE_ENCODERS, *CTFM_MODELS)
 
 # ROI dilation for ``roi_margin_*`` poolings, in mm (= voxels at 1 mm).
 ROI_MARGIN_MM = 10.0
@@ -123,7 +126,11 @@ def dilate(mask: np.ndarray, margin: float) -> np.ndarray:
 
 
 def pool_features(
-    feature_map, mask: np.ndarray, roi_names: tuple[tuple[int, str], ...] = (), l2: bool = False
+    feature_map,
+    mask: np.ndarray,
+    roi_names: tuple[tuple[int, str], ...] = (),
+    l2: bool = False,
+    margin: np.ndarray | None = None,
 ):
     """Pool a (C, gz, gy, gx) map in every ``POOLINGS`` way; ``mask`` is (z, y, x) uint8.
 
@@ -135,12 +142,17 @@ def pool_features(
     ``l2`` adds every pooling again over tokens scaled to unit L2 norm (``<pooling>_l2``,
     D39). ``feature_map`` is a numpy array or a torch tensor; a tensor is pooled on its
     device (the axial 2D maps are ~450 MB, D38), and the pooled vectors come back as numpy.
+
+    ``margin`` is the ROI + ``ROI_MARGIN_MM`` mask on ``mask``'s grid, when it must come from
+    a larger volume than ``mask`` (CT-FM's native view of the crop, D45): default
+    ``dilate(mask > 0)``.
     """
     grid = tuple(feature_map.shape[1:])
     n_cells = int(np.prod(grid))
     # Pooling name -> cell weights summing to 1; None: ROI absent.
     weights = {"mean": np.full(n_cells, 1 / n_cells, np.float32)}
-    for name, roi in (("roi", mask > 0), ("roi_margin", dilate(mask > 0, ROI_MARGIN_MM))):
+    margin = dilate(mask > 0, ROI_MARGIN_MM) if margin is None else margin
+    for name, roi in (("roi", mask > 0), ("roi_margin", margin)):
         w = cell_weights(roi, grid).reshape(-1)
         weights[f"{name}_mean"] = w / w.sum() if w.sum() > 0 else weights["mean"]
     for value, name in roi_names:
@@ -308,18 +320,23 @@ def _organ_cases(root: Path, cases: list[str]):
             yield case, crop[None], organ_mask, {"roi_inside": np.float32(inside)}
 
 
-def _slice_map(task: str, case: str, model, encoder, device: str, shape):
-    """Slice-wise 2D feature map of one case (a tensor on ``device``), from its QC crop in
-    HU / SUV / MR units (the z-scored arrays lose the absolute scale the CT and PET windows
-    need)."""
+def _qc_crop(task: str, case: str, shape) -> np.ndarray:
+    """QC crop of one case in HU / SUV / MR units (the z-scored arrays lose the absolute
+    scale the CT and PET windows need), checked against the mask grid ``shape``."""
     import SimpleITK as sitk
-
-    from nnfoundation_bench.modeling.slice_features import prepare, slice_feature_map
 
     path = INTERIM_DATA_DIR / processed_task(task) / "images" / f"{case}.nii.gz"
     crop = sitk.GetArrayFromImage(sitk.ReadImage(path))
     if crop.shape != tuple(shape):
         raise ValueError(f"{case}: QC crop {crop.shape} is not on the mask grid {shape}")
+    return crop
+
+
+def _slice_map(task: str, case: str, model, encoder, device: str, shape):
+    """Slice-wise 2D feature map of one case (a tensor on ``device``), from its QC crop."""
+    from nnfoundation_bench.modeling.slice_features import prepare, slice_feature_map
+
+    crop = _qc_crop(task, case, shape)
     volume = prepare(crop, get_task(task).modality, encoder)
     return slice_feature_map(
         model, volume, encoder.planes, device, to_numpy=False, encoder=encoder
@@ -343,6 +360,14 @@ def extract(
     """
     import torch
 
+    slice_encoder = SLICE_ENCODERS.get(model)
+    ctfm_input = CTFM_MODELS.get(model)
+    if (slice_encoder or ctfm_input) and is_organ_task(task):
+        kind = "2D slice encoders" if slice_encoder else "CT-FM"
+        raise typer.BadParameter(
+            f"{task} is an organ task: {kind} do not support organ tasks yet",
+            param_hint="--model",
+        )
     root = PROCESSED_DATA_DIR / task
     cases = sorted(json.loads((root / "labels.json").read_text()))
     out_dir = features_dir(task, model)
@@ -354,30 +379,37 @@ def extract(
         return
 
     roi_names = get_task(task).roi_names
-    slice_encoder = SLICE_ENCODERS.get(model)
     if slice_encoder:
-        if is_organ_task(task):
-            raise typer.BadParameter(
-                f"{task} is an organ task: 2D slice encoders do not support organ tasks yet",
-                param_hint="--model",
-            )
         from nnfoundation_bench.modeling import slice_features
 
         encoder = slice_features.build_slice_encoder(model, device)
         checkpoint = slice_features.checkpoint(model)
+        samples = _crop_cases(root, todo, images=False)
+    elif ctfm_input:
+        encoder = ctfm.build_ctfm(device)
+        checkpoint = ctfm.checkpoint()
         samples = _crop_cases(root, todo, images=False)
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
         samples = (_organ_cases if is_organ_task(task) else _crop_cases)(root, todo)
     for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
+        margin = None
         if slice_encoder:
             fmap = _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
+        elif ctfm_input:
+            unit = ctfm.to_unit(_qc_crop(task, case, mask.shape), get_task(task).modality)
+            # The ROI + 10 mm comes from the whole crop: ROI voxels just outside the view
+            # still reach into it.
+            margin = dilate(mask > 0, ROI_MARGIN_MM)[ctfm.view_box(mask.shape, ctfm_input)]
+            volume, mask = ctfm.native_view(unit, mask, ctfm_input)
+            fmap = ctfm.ctfm_feature_map(encoder, volume, device)
         else:
             image = torch.from_numpy(array)[None]
             with torch.no_grad(), torch.autocast(torch.device(device).type, dtype=torch.bfloat16):
                 fmap = feature_map(encoder, image.to(device)).float()[0].cpu().numpy()
-        arrays = pool_features(fmap, mask, roi_names, l2=bool(slice_encoder)) | extra
+        arrays = pool_features(fmap, mask, roi_names, l2=bool(slice_encoder), margin=margin)
+        arrays |= extra
         if save_maps:
             arrays["map"] = np.asarray(fmap.cpu() if slice_encoder else fmap, np.float16)
         tmp = out_dir / f".partial.{case}.npz"
@@ -392,7 +424,7 @@ def extract(
                 "grid": list(fmap.shape[1:]),
                 "poolings": keys,
                 "roi_margin_mm": ROI_MARGIN_MM,
-                "precision": "bf16 autocast",
+                "precision": "float32" if ctfm_input else "bf16 autocast",
             },
             indent=2,
         )

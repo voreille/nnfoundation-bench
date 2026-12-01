@@ -66,6 +66,12 @@ datasets" matches the 8 test rows; RSNA Spine and MRNet were used only for devel
   output by ~2 mm. The paper does not say which TotalSegmentator model or settings it used.
 - Metric: AUROC computed with sklearn from the softmax P(class 1) in glovita's
   `predictions.pt`.
+- Other frozen encoders (baselines, not the paper's protocol): the 2D slice encoders
+  (DINOv2, Curia, D38-D42) and CT-FM (3D, D45) read the QC crops in physical units, not the
+  z-scored arrays, and map them to [0, 1] with their own windows. CT-FM: CT -1024 to 2048
+  HU (its own), PET SUV 0-20 and MR per-volume percentiles (out of domain, our
+  assumption); `ctfm_native` uses its pre-training patch (central 72 x 128 x 128 mm, 3 mm
+  slices by averaging blocks of 3 slices).
 
 ## Open questions
 - **KiTS Liver / Pancreas labels are not defined in the paper.** For liver we

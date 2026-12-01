@@ -18,6 +18,7 @@ uv run nnfb-train kits_liver --model cnn --fold 0 --gpus 0   # add --scratch for
 uv run nnfb-predict predict kits_liver --model cnn --fold 0
 uv run nnfb-features extract kits_liver --model cnn       # frozen encoder, pooled features
 uv run nnfb-features probe kits_liver --model cnn         # logistic-regression probe per pooling
+uv run nnfb-features extract stoic_severe --model ctfm    # other frozen encoders: dinov2, curia*, ctfm[_native]
 uv run nnfb-predict summarize kits_liver                  # mean/std test AUROC over folds
 uv run nnfb-radiomics extract kits_liver                  # pyradiomics baseline in the ROI
 uv run nnfb-radiomics probe kits_liver --corr-threshold 0.9  # or --classifier enet

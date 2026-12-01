@@ -274,6 +274,8 @@ def slice_rows(
 CURIA_MODELS = ("curia", "curia_3p", "curia2", "curia2_3p")
 # Axial slices at 512 px (D42): Curia (C13-C15), Curia-2 (C16-C18).
 CURIA_512_MODELS = ("curia_512", "curia2_512")
+# CT-FM, 3D CT encoder (D45): 192^3 crop (G1-G3), its native 3 mm patch (G4-G6).
+CTFM_ROW_MODELS = ("ctfm", "ctfm_native")
 
 # Design-benchmark rows (docs/progress.md) -> run name, given the pretrained model ``m``
 # and the probe kind ``p`` (``logreg``, or ``cox`` on survival tasks).
@@ -299,6 +301,7 @@ DESIGN_RUNS = {
     "B9": lambda p: f"dinov2_3p_frozen_roi_mean_l2_{p}",
     **slice_rows("C", CURIA_MODELS),
     **slice_rows("C", CURIA_512_MODELS, first=13),
+    **slice_rows("G", CTFM_ROW_MODELS),
     # Late fusion of per-modality ROI-mean embeddings (D14, D30), on a fused task
     # (``nnfb-features fuse``): concatenation, mean, score stacking on val.
     "M2": lambda m, p: f"{m}_fused_concat_roi_mean_{p}",
@@ -450,6 +453,7 @@ COX_DESIGN_RUNS = {
     "B9": lambda p: "dinov2_3p_frozen_roi_mean_l2_cox",
     **slice_rows("C", CURIA_MODELS, "cox"),
     **slice_rows("C", CURIA_512_MODELS, "cox", first=13),
+    **slice_rows("G", CTFM_ROW_MODELS, "cox"),
     "ref-age": lambda p: "covariates_age_cox",
     "ref-age+hpv": lambda p: "covariates_age_hpv_cox",
     "ref-site": lambda p: "covariates_group_cox",
@@ -566,7 +570,11 @@ def runs_table(
 
 
 # Organ tasks (D43): F1-F3 probes, three metrics per task (``<!-- generated: multiclass -->``).
-MULTICLASS_DESIGNS = {k: DESIGN_RUNS[k] for k in ("F1", "F2", "F3")}
+# G1-G6 (CT-FM, D45) stay empty until CT-FM supports organ tasks (#6): rows without results
+# are left out of the grid.
+MULTICLASS_DESIGNS = {
+    k: DESIGN_RUNS[k] for k in ("F1", "F2", "F3", *(f"G{i}" for i in range(1, 7)))
+}
 MULTICLASS_METRICS = {
     "balanced_accuracy": "balanced accuracy",
     "accuracy": "accuracy",
@@ -575,7 +583,8 @@ MULTICLASS_METRICS = {
 
 
 def multiclass_table(tasks: list[str]) -> str:
-    """F1-F3 grid of organ tasks: one column per (task, metric), cells ``CNN / ViT``."""
+    """F1-F3 (and G1-G6 with CT-FM results) grid of organ tasks: one column per (task,
+    metric), cells ``CNN / ViT``."""
     summaries, headers = {}, {}
     for task in tasks:
         for key, label in MULTICLASS_METRICS.items():
