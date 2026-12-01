@@ -935,8 +935,11 @@ the rest of D43 stands.
   centred on the ROI); sliding-window aggregation over the 192³ crop for the native
   variant (one forward pass per sample, as for every model); fine-tuning (glovita cannot
   load it).
-- **Open:** organ tasks (D43) are refused until the physical-unit organ crop exists (#6).
-  Whether the 72 mm slab loses too much context for large ROIs (lungs, liver). Where each
+- **Organ tasks** (D43, D44): the organ's 192³ crop in physical units
+  (`organ_crop_units`, as for the 2D slice encoders), then the same window, view and
+  poolings, plus `roi_inside` (fraction of the organ inside the 192³ crop, as for every
+  encoder). Rows G1-G6 in the `multiclass` blocks.
+- **Open:** whether the 72 mm slab loses too much context for large ROIs (lungs, liver). Where each
   cell looks: on a random-init `SegResEncoder`, input gradients put output cell j's centre
   near voxel 16j (stride-2 convs, kernel 3, padding 1), about half a cell (~8 mm) off the
   [16j, 16j + 16) block that `cell_weights` assumes; in `ctfm_native` both z cells see most

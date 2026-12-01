@@ -573,7 +573,7 @@ def runs_table(
 
 
 # Organ tasks (D43): F1-F3 probes, radiomics (R1), the 2D slice encoders (B, C rows; D44) and
-# CT-FM (G rows, D45; empty while CT-FM refuses organ tasks), three metrics per task
+# CT-FM (G rows, D45), three metrics per task
 # (``<!-- generated: multiclass -->``).
 MULTICLASS_DESIGNS = {
     k: run for k, run in DESIGN_RUNS.items() if k in ("F1", "F2", "F3", "R1") or k[0] in "BCG"

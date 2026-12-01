@@ -86,7 +86,7 @@ Next steps:
    (PET): finite features, grids (512, 12, 12, 12) / (512, 2, 8, 8), time per case, GPU
    memory; one case against `lighter_zoo`'s loader, D45), then for a prepared task:
    `MODELS="ctfm ctfm_native" RADIOMICS="" scripts/run_probes.sh <task>`.
-   Organ tasks refuse CT-FM until #6 lands.
+   Organ tasks (D44 crops) too: `MODELS="ctfm ctfm_native" RADIOMICS="" scripts/run_probes.sh totalseg_ct_organs`.
 
 ## Backlog
 
@@ -1349,3 +1349,5 @@ None yet.
   24 x 128 x 128 patch at 3 mm), rows G1-G6 in the design, Cox and multiclass grids. Loaded
   with MONAI (new dependency `monai>=1.4`); the checkpoint header matches `SegResEncoder`
   exactly. Waiting for the host smoke test.
+- CT-FM merged with #6 (`lluis/dev`): organ tasks now run CT-FM on the physical-unit organ
+  crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.

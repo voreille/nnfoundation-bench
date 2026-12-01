@@ -414,11 +414,6 @@ def extract(
     slice_encoder = SLICE_ENCODERS.get(model)
     ctfm_input = CTFM_MODELS.get(model)
     organ = is_organ_task(task)
-    if ctfm_input and organ:
-        raise typer.BadParameter(
-            f"{task} is an organ task: CT-FM does not support organ tasks yet",
-            param_hint="--model",
-        )
     root = PROCESSED_DATA_DIR / task
     cases = sorted(json.loads((root / "labels.json").read_text()))
     out_dir = features_dir(task, model)
@@ -443,8 +438,8 @@ def extract(
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
-    if organ:  # 2D slice encoders: organ crops in physical units, cut in memory
-        samples = _organ_cases(root, todo, units=bool(slice_encoder))
+    if organ:  # 2D slice encoders and CT-FM: organ crops in physical units, cut in memory
+        samples = _organ_cases(root, todo, units=bool(slice_encoder or ctfm_input))
     else:  # 2D slice encoders and CT-FM read the QC crops, not the z-scored images
         samples = _crop_cases(root, todo, images=not (slice_encoder or ctfm_input))
     for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
@@ -456,7 +451,8 @@ def extract(
                 else _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
             )
         elif ctfm_input:
-            unit = ctfm.to_unit(_qc_crop(task, case, mask.shape), modality)
+            crop = array if organ else _qc_crop(task, case, mask.shape)
+            unit = ctfm.to_unit(crop, modality)
             # The ROI + 10 mm comes from the whole crop: ROI voxels just outside the view
             # still reach into it.
             margin = dilate(mask > 0, ROI_MARGIN_MM)[ctfm.view_box(mask.shape, ctfm_input)]

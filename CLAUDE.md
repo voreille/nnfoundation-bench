@@ -80,7 +80,8 @@ code skips work that is already done.
   pipeline, Curia's own input normalisation (D40, rows C1-C12). Gated: `hf auth login` on the host.
   `--model ctfm|ctfm_native` is CT-FM, a 3D CT foundation model (MONAI SegResEncoder, D45,
   rows G1-G6): the QC crop windowed to [0, 1], at 192³ / 1 mm or as its native 24 x 128 x 128
-  patch at 3 mm. Code in `modeling/ctfm.py`; probe-only; organ tasks refused for now.
+  patch at 3 mm. Code in `modeling/ctfm.py`; probe-only; organ tasks use the physical-unit
+  organ crops (D44).
 - **Organ tasks** (`totalseg_<ct|mri>_organs[_official]`, D43): multi-class, one sample per
   (scan, organ), `case_id = <scan>__<organ>`. `prepare` stores whole scans + label maps
   (`scans.csv`, `organs.csv`), `extract` crops per organ in memory, `probe` is multinomial
