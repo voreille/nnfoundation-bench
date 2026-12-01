@@ -71,9 +71,11 @@ images are 42 GB (plus 0.1 GB of segmentations for `kits_malignant`).
 
 Organ tasks (`totalseg_*`, D43) are multi-class and probe-only: `prepare` stores whole scans
 at 1 mm with a label map, `nnfb-features extract` cuts each organ's 192³ crop in memory, and
-`nnfb-features probe` reports balanced accuracy, accuracy and macro AUROC. Fine-tuning,
-radiomics, fusion and the covariate / centre / Cox references refuse them. Probes:
-`RADIOMICS="" scripts/run_probes.sh totalseg_ct_organs`.
+`nnfb-features probe` reports balanced accuracy, accuracy and macro AUROC. The 2D slice
+encoders (DINOv2, Curia, Curia-2) and radiomics (R1) run on the same crop mapped back to
+HU / MR units in memory (D44). Fine-tuning, fusion and the covariate / centre / Cox
+references refuse them. Probes: `scripts/run_probes.sh totalseg_ct_organs`, or with
+`MODELS="dinov2 curia2"` for slice encoders (radiomics runs unless `RADIOMICS=""`).
 
 Progress and results: [docs/progress.md](docs/progress.md). Design decisions:
 [docs/decisions.md](docs/decisions.md). See [references/nnfoundation_protocol.md](references/nnfoundation_protocol.md) for

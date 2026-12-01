@@ -8,6 +8,9 @@ same logistic-regression probe as ``nnfb-features probe``, on the same splits, a
 writes ``outputs/results/<task>/radiomics_<features>[_corr<thr>]_<logreg|enet>/``.
 Radiomics features are highly redundant, so ``probe`` can drop correlated features per
 fold (``--corr-threshold``) and/or use an elastic net (``--classifier enet``).
+
+Organ tasks (D43, D44) have no QC crops: each organ's 192^3 crop is cut from the scan in
+memory, in physical units (``features.organ_crop_units``), one worker job per scan.
 """
 
 import json
@@ -17,14 +20,15 @@ from functools import partial
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import typer
 from loguru import logger
 from tqdm import tqdm
 
 from nnfoundation_bench.config import INTERIM_DATA_DIR, PROCESSED_DATA_DIR
 from nnfoundation_bench.datasets import get_task
-from nnfoundation_bench.modeling.features import probe_folds, task_labels
-from nnfoundation_bench.modeling.runs import refuse_organ_tasks
+from nnfoundation_bench.modeling.features import _organ_cases, probe_folds, task_labels
+from nnfoundation_bench.modeling.runs import is_organ_task
 from nnfoundation_bench.modeling.survival import probe_kind
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -107,37 +111,84 @@ def to_real(name: str, value) -> float:
     return value.real
 
 
+def _execute(image, mask, settings: dict, image_types: dict) -> dict:
+    """pyradiomics features of SimpleITK ``image`` in the ROI ``mask > 0`` (binarised to
+    ``label`` 1); diagnostics dropped. Empty ROI -> {}."""
+    import SimpleITK as sitk
+    from radiomics import featureextractor
+
+    logging.getLogger("radiomics").setLevel(logging.ERROR)
+    mask = sitk.Cast(mask > 0, sitk.sitkUInt8)
+    if not sitk.GetArrayViewFromImage(mask).any():
+        return {}
+    extractor = featureextractor.RadiomicsFeatureExtractor(**settings)
+    extractor.enableAllFeatures()
+    extractor.enableImageTypes(**image_types)
+    result = extractor.execute(image, mask)
+    return {k: to_real(k, v) for k, v in result.items() if not k.startswith("diagnostics")}
+
+
 def extract_case(image: Path, mask: Path, settings: dict, image_types: dict) -> dict:
-    """All pyradiomics features of one case (diagnostics dropped). Empty ROI -> {}.
+    """All pyradiomics features of one case from its NIfTI files. Empty ROI -> {}.
 
     The ROI is the union of all mask values (masks may keep labels, e.g. GTVp = 1 and
     GTVn = 2, D26), binarised to ``label`` 1.
     """
     import SimpleITK as sitk
-    from radiomics import featureextractor
 
-    logging.getLogger("radiomics").setLevel(logging.ERROR)
-    mask_image = sitk.Cast(sitk.ReadImage(mask) > 0, sitk.sitkUInt8)
-    if not sitk.GetArrayViewFromImage(mask_image).any():
-        return {}
-    extractor = featureextractor.RadiomicsFeatureExtractor(**settings)
-    extractor.enableAllFeatures()
-    extractor.enableImageTypes(**image_types)
-    result = extractor.execute(sitk.ReadImage(image), mask_image)
-    return {k: to_real(k, v) for k, v in result.items() if not k.startswith("diagnostics")}
+    return _execute(sitk.ReadImage(image), sitk.ReadImage(mask), settings, image_types)
 
 
-def _extract_to_file(args: tuple) -> str | None:
-    """Worker: extract one case and write its JSON. Returns an error message or None."""
-    case, image, mask, out, settings, image_types = args
-    try:
-        features = extract_case(image, mask, settings, image_types)
-    except Exception as e:  # noqa: BLE001 - one bad case must not stop the run
-        return f"{case}: {type(e).__name__}: {e}"
+def extract_arrays(
+    image: np.ndarray,
+    mask: np.ndarray,
+    settings: dict,
+    image_types: dict,
+    spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+) -> dict:
+    """``extract_case`` on (z, y, x) arrays (identity direction, ``spacing`` in mm)."""
+    import SimpleITK as sitk
+
+    images = []
+    for array in (np.asarray(image, np.float32), np.asarray(mask, np.uint8)):
+        img = sitk.GetImageFromArray(array)
+        img.SetSpacing(tuple(float(s) for s in spacing))
+        images.append(img)
+    return _execute(*images, settings, image_types)
+
+
+def _write_json(features: dict, out: Path) -> None:
     tmp = out.with_name(f".partial.{out.name}")
     tmp.write_text(json.dumps(features))
     tmp.rename(out)
-    return None
+
+
+def _extract_to_file(args: tuple) -> list[str]:
+    """Worker: extract one case and write its JSON. Returns error messages."""
+    case, image, mask, out, settings, image_types = args
+    try:
+        _write_json(extract_case(image, mask, settings, image_types), out)
+    except Exception as e:  # noqa: BLE001 - one bad case must not stop the run
+        return [f"{case}: {type(e).__name__}: {e}"]
+    return []
+
+
+def _extract_scan_to_files(args: tuple) -> list[str]:
+    """Worker for organ tasks: one scan, every pending organ sample of it (organ-centred
+    192^3 crop in physical units, cut in memory). Returns error messages."""
+    root, cases, out_dir, settings, image_types = args
+    errors, done = [], set()
+    try:
+        for case, crop, organ_mask, _ in _organ_cases(root, cases, units=True):
+            done.add(case)
+            try:
+                features = extract_arrays(crop, organ_mask, settings, image_types)
+                _write_json(features, out_dir / f"{case}.json")
+            except Exception as e:  # noqa: BLE001 - one bad sample must not stop the run
+                errors.append(f"{case}: {type(e).__name__}: {e}")
+    except Exception as e:  # noqa: BLE001 - e.g. an unreadable scan: its pending samples
+        errors += [f"{c}: {type(e).__name__}: {e}" for c in cases if c not in done]
+    return errors
 
 
 @app.command()
@@ -147,24 +198,37 @@ def extract(
     jobs: int = typer.Option(8, help="Parallel worker processes"),
     overwrite: bool = typer.Option(False, help="Recompute existing features"),
 ) -> None:
-    """Extract pyradiomics features inside the ROI of every case of TASK (cached per case)."""
-    refuse_organ_tasks(task, what="radiomics")
+    """Extract pyradiomics features inside the ROI of every case of TASK (cached per case).
+
+    Organ tasks: one worker job per scan, features in the organ mask of each organ-centred
+    192^3 crop in physical units, cut in memory (D44).
+    """
     modality = get_task(task).modality
     settings, image_types = extractor_settings(modality), FEATURE_SETS[features]
     cases, _, _ = task_labels(task)
     qc_dir, out_dir = INTERIM_DATA_DIR / task, radiomics_dir(task, features)
     out_dir.mkdir(parents=True, exist_ok=True)
-    jobs_args = [
-        (c, qc_dir / "images" / f"{c}.nii.gz", qc_dir / "masks" / f"{c}.nii.gz",
-         out_dir / f"{c}.json", settings, image_types)
-        for c in cases
-        if overwrite or not (out_dir / f"{c}.json").exists()
-    ]  # fmt: skip
-    logger.info(f"{task} / radiomics {features}: {len(jobs_args)} of {len(cases)} to extract")
+    todo = [c for c in cases if overwrite or not (out_dir / f"{c}.json").exists()]
+    logger.info(f"{task} / radiomics {features}: {len(todo)} of {len(cases)} to extract")
+    if is_organ_task(task):
+        root = PROCESSED_DATA_DIR / task
+        scans = pd.read_csv(root / "labels.csv", dtype={"case_id": str, "scan_id": str})
+        scans = scans.set_index("case_id").loc[todo].groupby("scan_id", sort=True)
+        worker, source = _extract_scan_to_files, "organ crops in memory (physical units)"
+        jobs_args = [
+            (root, list(group.index), out_dir, settings, image_types) for _, group in scans
+        ]
+    else:
+        worker, source = _extract_to_file, "QC crops in data/interim/<task> (1 mm, physical units)"
+        jobs_args = [
+            (c, qc_dir / "images" / f"{c}.nii.gz", qc_dir / "masks" / f"{c}.nii.gz",
+             out_dir / f"{c}.json", settings, image_types)
+            for c in todo
+        ]  # fmt: skip
     errors = []
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        for error in tqdm(pool.map(_extract_to_file, jobs_args), total=len(jobs_args)):
-            if error:
+        for job_errors in tqdm(pool.map(worker, jobs_args), total=len(jobs_args)):
+            for error in job_errors:
                 logger.error(error)
                 errors.append(error)
     (out_dir / "info.json").write_text(
@@ -173,7 +237,7 @@ def extract(
                 "modality": modality,
                 "settings": settings,
                 "image_types": image_types,
-                "source": "QC crops in data/interim/<task> (1 mm, physical units)",
+                "source": source,
                 "failed": errors,
             },
             indent=2,
@@ -212,11 +276,16 @@ def probe(
         "default: cox for survival tasks, logreg otherwise",
     ),
 ) -> None:
-    """Linear probe on radiomics features, every fold (ridge Cox on survival tasks)."""
-    refuse_organ_tasks(task, what="radiomics")
+    """Linear probe on radiomics features, every fold (ridge Cox on survival tasks,
+    multinomial logistic regression on organ tasks)."""
     kind = probe_kind(task)
     classifier = classifier or kind
-    allowed = ("cox",) if kind == "cox" else ("logreg", "enet")
+    if kind == "cox":
+        allowed = ("cox",)
+    elif is_organ_task(task):
+        allowed = ("logreg",)  # the multinomial organ probe has no elastic net (D44)
+    else:
+        allowed = ("logreg", "enet")
     if classifier not in allowed:
         raise typer.BadParameter(f"classifier for {task} must be one of {allowed}")
     cases, _, _ = task_labels(task)
