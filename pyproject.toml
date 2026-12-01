@@ -13,6 +13,7 @@ dependencies = [
     "glovita[mlflow]",
     "huggingface-hub>=0.24",
     "loguru",
+    "monai>=1.4",
     "nibabel>=5",
     "numpy",
     "okapy",
