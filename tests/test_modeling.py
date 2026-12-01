@@ -421,8 +421,6 @@ GUARDED = [
     ("features", ["combine", ORGAN_TASK, "--model", "vit"]),
     ("cox", ["probe", ORGAN_TASK, "--model", "vit"]),
     ("cox", ["combine", ORGAN_TASK, "--model", "vit"]),
-    ("radiomics", ["extract", ORGAN_TASK, "--jobs", "1"]),
-    ("radiomics", ["probe", ORGAN_TASK]),
     ("predict", ["group-baseline", "totalseg_mri_organs_official"]),
 ]
 
@@ -467,3 +465,102 @@ def test_features_probe_still_works_on_organ_tasks(organ_cli):
         ).read_text()
     )
     assert metrics["balanced_accuracy"] == 1.0
+
+
+# Organ tasks with 2D slice encoders and radiomics (issue #6): multiclass block rows.
+
+EXTRA_ORGAN_RUNS = {
+    # run -> (design row, balanced accuracy per fold)
+    "radiomics_original_logreg": ("R1", [0.40, 0.42, 0.44, 0.46, 0.48]),
+    "dinov2_frozen_mean_logreg": ("B1", [0.30, 0.30, 0.31, 0.31, 0.32]),
+    "dinov2_frozen_roi_mean_l2_logreg": ("B8", [0.33, 0.34, 0.35, 0.36, 0.37]),
+    "curia_frozen_mean_logreg": ("C1", [0.55, 0.56, 0.57, 0.58, 0.59]),
+    "curia2_512_frozen_roi_margin_mean_logreg": ("C18", [0.61, 0.62, 0.63, 0.64, 0.65]),
+}
+
+
+def _write_runs(tmp_path, runs, task=ORGAN_TASK):
+    import json
+
+    for run, values in runs.items():
+        for fold, v in enumerate(values):
+            out = tmp_path / "results" / task / run / f"fold{fold}"
+            out.mkdir(parents=True)
+            metrics = {"task": task, "run": run, "fold": fold, "balanced_accuracy": v,
+                       "accuracy": v + 0.05, "auroc_macro": v + 0.1, "n": 100,
+                       "n_classes": 98, "val_balanced_accuracy": v, "probe_C": 1.0}  # fmt: skip
+            (out / "metrics.json").write_text(json.dumps(metrics))
+
+
+def _single_cell(values, offset):
+    import pandas as pd
+
+    from nnfoundation_bench.modeling.predict import format_auroc
+
+    v = np.array(values) + offset
+    return format_auroc(pd.Series({"mean": v.mean(), "std": v.std(ddof=1), "count": 5}))
+
+
+def _row_ids(text):
+    return [line.split("|")[1].strip() for line in text.splitlines()[2:]]
+
+
+def test_multiclass_designs_are_f1_f3_r1_and_every_b_and_c_row():
+    from nnfoundation_bench.modeling.predict import DESIGN_RUNS, MULTICLASS_DESIGNS
+
+    expected = ["F1", "F2", "F3", "R1"] + [k for k in DESIGN_RUNS if k[0] in "BC"]
+    assert list(MULTICLASS_DESIGNS) == expected
+    assert {f"B{i}" for i in (1, 2, 3, 4, 5, 6, 8, 9)} <= set(MULTICLASS_DESIGNS)
+    assert {f"C{i}" for i in range(1, 19)} <= set(MULTICLASS_DESIGNS)
+    for key, run in MULTICLASS_DESIGNS.items():
+        assert run is DESIGN_RUNS[key], key
+
+
+def test_multiclass_block_shows_r1_b_and_c_rows_that_have_results(tmp_path, monkeypatch):
+    from nnfoundation_bench.modeling.predict import render_block
+
+    _patch_dirs(tmp_path, monkeypatch)
+    _write_organ_results(tmp_path)
+    _write_runs(tmp_path, {run: values for run, (_, values) in EXTRA_ORGAN_RUNS.items()})
+    text = render_block(f"multiclass {ORGAN_TASK}")
+    # Rows in MULTICLASS_DESIGNS order; rows without any result left out, F1-F3 kept.
+    assert _row_ids(text) == ["F1", "F2", "F3", "R1", "B1", "B8", "C1", "C18"]
+    lines = text.splitlines()
+    for run, (row, values) in EXTRA_ORGAN_RUNS.items():
+        line = next(line for line in lines if line.startswith(f"| {row} |"))
+        cells = [c.strip() for c in line.split("|")[2:-1]]
+        # One value per cell (model-independent row), one column per metric.
+        assert cells == [_single_cell(values, off) for off in (0.0, 0.05, 0.1)], (run, line)
+    # F rows keep their CNN / ViT cells.
+    for pool, cell in _cell("x", 0.0).items():
+        row = {"mean": "F1", "roi_mean": "F2", "roi_margin_mean": "F3"}[pool]
+        assert cell in next(line for line in lines if line.startswith(f"| {row} |"))
+
+
+def test_multiclass_block_without_r_b_c_results_has_only_f1_to_f3(tmp_path, monkeypatch):
+    from nnfoundation_bench.modeling.predict import render_block
+
+    _patch_dirs(tmp_path, monkeypatch)
+    _write_organ_results(tmp_path)
+    assert _row_ids(render_block(f"multiclass {ORGAN_TASK}")) == ["F1", "F2", "F3"]
+
+
+def test_multiclass_block_always_shows_f1_to_f3_even_without_their_results(tmp_path, monkeypatch):
+    from nnfoundation_bench.modeling.predict import multiclass_table
+
+    _patch_dirs(tmp_path, monkeypatch)
+    _write_runs(tmp_path, {"radiomics_original_logreg": [0.4, 0.42, 0.44, 0.46, 0.48]})
+    text = multiclass_table([ORGAN_TASK])
+    assert _row_ids(text) == ["F1", "F2", "F3", "R1"]
+    assert "| F1 | - / - | - / - | - / - |" in text.splitlines()
+
+
+def test_design_table_defaults_still_always_show_r1():
+    import pandas as pd
+
+    from nnfoundation_bench.modeling.predict import design_table
+
+    lines = design_table({"t": pd.Series({"vit_frozen_mean_logreg": "0.80"})}).splitlines()
+    assert "| R1 | - |" in lines
+    assert "| F1 | - / 0.80 |" in lines
+    assert not any(line.startswith(("| B1 ", "| C1 ")) for line in lines)
