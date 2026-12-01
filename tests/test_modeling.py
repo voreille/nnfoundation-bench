@@ -505,10 +505,11 @@ def _row_ids(text):
     return [line.split("|")[1].strip() for line in text.splitlines()[2:]]
 
 
-def test_multiclass_designs_are_f1_f3_r1_and_every_b_and_c_row():
+def test_multiclass_designs_are_f1_f3_r1_and_every_b_c_and_g_row():
     from nnfoundation_bench.modeling.predict import DESIGN_RUNS, MULTICLASS_DESIGNS
 
-    expected = ["F1", "F2", "F3", "R1"] + [k for k in DESIGN_RUNS if k[0] in "BC"]
+    # G1-G6: CT-FM (D45, #7).
+    expected = ["F1", "F2", "F3", "R1"] + [k for k in DESIGN_RUNS if k[0] in "BCG"]
     assert list(MULTICLASS_DESIGNS) == expected
     assert {f"B{i}" for i in (1, 2, 3, 4, 5, 6, 8, 9)} <= set(MULTICLASS_DESIGNS)
     assert {f"C{i}" for i in range(1, 19)} <= set(MULTICLASS_DESIGNS)

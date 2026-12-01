@@ -8,6 +8,7 @@
 #
 # Settings (environment variables):
 #   MODELS="cnn vit"            frozen encoders; model i runs on the i-th entry of GPUS
+#                               (also dinov2[_3p], curia*, and CT-FM: "ctfm ctfm_native", D45)
 #   GPUS="0 1"                  one GPU per model, extractions run in parallel
 #   RADIOMICS="original"        radiomics feature sets ("" skips radiomics, e.g. MRNet;
 #                               "original filtered" adds the dropped filtered set, D25)

@@ -80,6 +80,13 @@ Next steps:
 16. Curia at 512 px (C13-C18, D42): code done, smoke-tested on 3 delay cases (0.3-0.4 s
    per case, 2.4 GB GPU). On the host, after the current Curia loop:
    `MODELS="curia_512 curia2_512" RADIOMICS="" scripts/run_probes.sh <task>`.
+17. CT-FM, a second 3D foundation model (G1-G6, D45, #7): code done and unit-tested on
+   synthetic crops; the checkpoint's 161 tensors match MONAI's `SegResEncoder`. Next, the
+   smoke test on the host (3 cases each of STOIC (CT), LLD-MMRI delay (MR) and HECKTOR HPV
+   (PET): finite features, grids (512, 12, 12, 12) / (512, 2, 8, 8), time per case, GPU
+   memory; one case against `lighter_zoo`'s loader, D45), then for a prepared task:
+   `MODELS="ctfm ctfm_native" RADIOMICS="" scripts/run_probes.sh <task>`.
+   Organ tasks (D44 crops) too: `MODELS="ctfm ctfm_native" RADIOMICS="" scripts/run_probes.sh totalseg_ct_organs`.
 
 ## Backlog
 
@@ -219,6 +226,10 @@ runs stay in the per-task runs tables).
 | C10-C12 | Radiology 2D, 3 planes | C4-C6 with Curia-2 | `curia2_3p_frozen_<pooling>_<p>` | as C4-C6 | ready (weights gated) |
 | C13-C15 | Radiology 2D, 512 px | C1-C3 with axial slices at 512 px (0.375 mm, 32 x 32 tokens of 6 mm; D42) | `curia_512_frozen_<pooling>_<p>` | as C1-C3 | ready |
 | C16-C18 | Radiology 2D, 512 px | C7-C9 (Curia-2) at 512 px (D42) | `curia2_512_frozen_<pooling>_<p>` | as C1-C3 | ready |
+| G1 | 3D CT foundation model | CT-FM (frozen, MONAI SegResEncoder, contrastive pre-training on 148k CTs), the 192³ crop at 1 mm windowed to [0, 1] (CT -1024 to 2048 HU, PET SUV 0-20, MR percentiles), map (512, 12, 12, 12); whole crop (D45); one value per cell | `ctfm_frozen_mean_<p>` | all but organ tasks | ready |
+| G2 | 3D CT foundation model | G1, mean over the ROI | `ctfm_frozen_roi_mean_<p>` | MRNet n/a | ready |
+| G3 | 3D CT foundation model | G1, mean over the ROI + 10 mm | `ctfm_frozen_roi_margin_mean_<p>` | MRNet n/a | ready |
+| G4-G6 | 3D CT foundation model, native input | G1-G3 on CT-FM's pre-training patch: central 72 x 128 x 128 mm of the crop at 3 x 1 x 1 mm (24 x 128 x 128), map (512, 2, 8, 8) (D45) | `ctfm_native_frozen_<pooling>_<p>` | as G1-G3 | ready |
 | S1 | Input size | Fixed 192³ at 1 mm (current preprocessing; same as F1-F3) | see F1-F3 | all | ready |
 | S2 | Input size | Native 1 mm, input size = FOV; ViT absolute position embedding interpolated (glovita default) |  | all | planned |
 | S3 | Input size | Same as S2, but the ViT absolute position embedding is cut out (FOV < 192) instead of interpolated, consistent with RoPE; CNN n/a |  | all | planned |
@@ -1334,3 +1345,9 @@ None yet.
   the organ tasks, on the organ's 192³ crop mapped back to HU / MR units in memory
   (`organ_crop_units`). The multiclass blocks show R1, B and C rows once they have results.
   Unit tests on synthetic scans; host smoke test pending.
+- CT-FM (#7, D45): `modeling/ctfm.py`, models `ctfm` (192³ crop) and `ctfm_native` (CT-FM's
+  24 x 128 x 128 patch at 3 mm), rows G1-G6 in the design, Cox and multiclass grids. Loaded
+  with MONAI (new dependency `monai>=1.4`); the checkpoint header matches `SegResEncoder`
+  exactly. Waiting for the host smoke test.
+- CT-FM merged with #6 (`lluis/dev`): organ tasks now run CT-FM on the physical-unit organ
+  crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.

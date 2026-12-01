@@ -1,5 +1,5 @@
-"""Pretrained checkpoints (Hugging Face, pinned revisions): nnFoundation (3D) and the 2D
-natural-image encoders used slice-wise as baselines (D38)."""
+"""Pretrained checkpoints (Hugging Face, pinned revisions): nnFoundation (3D), the 2D
+encoders used slice-wise as baselines (D38, D40) and CT-FM (3D, D45)."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,7 +47,8 @@ def get_checkpoint(name: str) -> Path:
 
 @dataclass(frozen=True)
 class HubModel:
-    """A Hugging Face ``transformers`` model, stored as a snapshot of its repo."""
+    """A Hugging Face model (``transformers`` or plain safetensors), stored as a snapshot of
+    its repo."""
 
     repo: str
     revision: str
@@ -67,11 +68,15 @@ HUB_MODELS = {
     # automatic approval: accept the terms on the model page, then log in (`hf auth login`).
     "curia": HubModel("raidium/curia", "9657dc56276bc6c9503ef6f8d060879c8bee482f"),
     "curia2": HubModel("raidium/curia-2", "645f566dd9e002505691178917cee265b491c7f7"),
+    # CT-FM, 3D CT encoder (MONAI SegResEncoder, Apache-2.0, not gated; D45).
+    "ctfm": HubModel(
+        "project-lighter/ct_fm_feature_extractor", "527b0d1c262b433396c85ff2de84c427b26945a1"
+    ),
 }
 
 
 def get_hub_model(name: str) -> Path:
-    """Local snapshot of the ``name`` 2D encoder, downloading it on first use."""
+    """Local snapshot of the ``name`` hub model, downloading it on first use."""
     model = HUB_MODELS[name]
     if not (model.path / "model.safetensors").exists():
         from huggingface_hub import snapshot_download

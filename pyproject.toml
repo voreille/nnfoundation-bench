@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nnfoundation_bench"
-version = "0.3.0"
+version = "0.4.0"
 description = "Benchmarking nnFoundation (arXiv:2609.26924) on downstream classification tasks."
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
@@ -13,6 +13,7 @@ dependencies = [
     "glovita[mlflow]",
     "huggingface-hub>=0.24",
     "loguru",
+    "monai>=1.4",
     "nibabel>=5",
     "numpy",
     "okapy",

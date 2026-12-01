@@ -902,3 +902,49 @@ the rest of D43 stands.
   every encoder sees when the organ is larger than 192 mm).
 - **Open:** run time on CT (~71k samples): ~0.3-0.7 s per sample per slice encoder, so
   7-14 h per model; radiomics hours on CPU. A cap per class (backlog) is the lever if needed.
+
+## D45. CT-FM: a second 3D foundation model as a frozen encoder (active, 2026-12-01)
+- **Choice:** models `ctfm` and `ctfm_native`: CT-FM (Pai et al., arXiv:2501.09001; MONAI
+  `SegResEncoder`, 77.8M parameters, SimCLR-style intra-sample contrastive pre-training on
+  148k CT scans), weights `project-lighter/ct_fm_feature_extractor@527b0d1c` (Apache-2.0,
+  not gated), loaded with MONAI and `strict=True` (code `modeling/ctfm.py`). Probe-only,
+  float32, last-stage map (512 channels, stride 16) pooled as F1-F3 (and per named ROI).
+  Rows G1-G3 (`ctfm`) and G4-G6 (`ctfm_native`), one value per cell.
+  - **Inputs** from the QC crops in physical units, mapped to [0, 1]: CT clip
+    [-1024, 2048] HU (CT-FM's own `ScaleIntensityRange`), PET SUV [0, 20], MR per-volume
+    0.5-99.5 percentiles over the whole crop, padding included, as for the 2D encoders (PET
+    and MR are out of domain; ASSUMPTION). No reorientation: our
+    (z, y, x) LPS arrays are CT-FM's SPL axis order. No `CropForeground`: fixed crops, as
+    for every model.
+  - `ctfm`: the 192³ crop at 1 mm, map (512, 12, 12, 12).
+  - `ctfm_native`: CT-FM's pre-training patch, 24 x 128 x 128 voxels of 3 x 1 x 1 mm: the
+    central 72 x 128 x 128 mm of the crop (the window is applied to the whole crop first),
+    z averaged over blocks of 3 slices, map (512, 2, 8, 8). ROI poolings use the 1 mm mask
+    of the same region; an ROI outside the slab falls back to the whole view's mean. The
+    ROI + 10 mm is dilated on the whole 192³ mask, then cut to the view, so ROI voxels just
+    outside the slab still count with their margin.
+    ASSUMPTION: z cell boundaries of the 2-cell z axis are approximate (24 -> 2 with
+    stride-2 padding).
+- **Why:** a second 3D radiology foundation model, from a different pre-training recipe
+  (contrastive, not MAE) and data, to tell what in our results is nnFoundation and what is
+  any 3D encoder. The native variant separates "CT-FM is weaker" from "CT-FM sees a
+  field of view and slice thickness it was not trained on".
+- **Rejected:** `lighter_zoo` as a dependency (pulls in jupyter; the checkpoint is plain
+  MONAI `SegResEncoder` weights, all 161 tensors match by name and shape); resampling the
+  original scans to 3 mm for the native view (needs the raw scans; the crop is already
+  centred on the ROI); sliding-window aggregation over the 192³ crop for the native
+  variant (one forward pass per sample, as for every model); fine-tuning (glovita cannot
+  load it).
+- **Organ tasks** (D43, D44): the organ's 192³ crop in physical units
+  (`organ_crop_units`, as for the 2D slice encoders), then the same window, view and
+  poolings, plus `roi_inside` (fraction of the organ inside the 192³ crop, as for every
+  encoder). Rows G1-G6 in the `multiclass` blocks.
+- **Open:** whether the 72 mm slab loses too much context for large ROIs (lungs, liver). Where each
+  cell looks: on a random-init `SegResEncoder`, input gradients put output cell j's centre
+  near voxel 16j (stride-2 convs, kernel 3, padding 1), about half a cell (~8 mm) off the
+  [16j, 16j + 16) block that `cell_weights` assumes; in `ctfm_native` both z cells see most
+  of the slab, so ROI weighting along z is close to uninformative there. Likely the same
+  for the nnFoundation CNN; a check with the real weights would settle both. The
+  checkpoint's `config.json` sets only the 4 shape arguments, so activation, norm and kernel
+  size are MONAI's defaults; strict loading cannot check those (no parameters). The host
+  smoke test compares a few feature maps with `lighter_zoo`'s own loader once.
