@@ -482,19 +482,37 @@ def test_extract_ctfm_builds_on_the_requested_device(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("model", ["ctfm", "ctfm_native"])
-def test_organ_refusal_names_ct_fm_and_does_not_touch_the_model(tmp_path, monkeypatch, model):
-    import typer
+def test_organ_extract_builds_ct_fm_once_on_the_device_and_reads_no_qc_crop(
+    tmp_path, monkeypatch, model
+):
+    """Organ tasks: CT-FM is built once on the requested device, every sample's map runs
+    there, and no QC NIfTI is read (organ tasks have none)."""
+    import SimpleITK as sitk
 
     from tests.test_features import _write_scan_layout
 
     _patch_data_dirs(tmp_path, monkeypatch)
-    _write_scan_layout(tmp_path / "processed" / ORGAN_TASK)
-    fake = FakeCTFM(fail=True)
+    cases, _ = _write_scan_layout(tmp_path / "processed" / ORGAN_TASK)
+
+    def no_qc_crop(*args, **kwargs):
+        raise AssertionError(f"QC crop read on an organ task: {args}")
+
+    monkeypatch.setattr(sitk, "ReadImage", no_qc_crop)
+    fake, devices = FakeCTFM(), []
     _patch_model(monkeypatch, fake)
-    with pytest.raises(typer.BadParameter) as err:
-        _extract(ORGAN_TASK, model)
-    assert "CT-FM" in str(err.value) and "organ" in str(err.value)
-    assert fake.builds == []
+
+    def feature_map(model, volume, device):
+        devices.append(device)
+        return fake.feature_map(model, volume, device)
+
+    monkeypatch.setattr(ctfm, "ctfm_feature_map", feature_map)
+    features.extract(ORGAN_TASK, model=model, device="cuda:1", save_maps=False, overwrite=False)
+    assert fake.builds == ["cuda:1"] and devices == ["cuda:1"] * len(cases)
+    out = features.features_dir(ORGAN_TASK, model)
+    assert sorted(p.stem for p in out.glob("*.npz")) == cases
+    info = json.loads((out / "info.json").read_text())
+    assert info["model"] == model and info["precision"] == "float32"
+    assert info["poolings"] == ["mean", "roi_mean", "roi_margin_mean"]
 
 
 def test_extract_dinov2_still_reads_the_qc_crop_and_adds_l2_poolings(tmp_path, monkeypatch):

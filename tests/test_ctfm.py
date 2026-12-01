@@ -607,28 +607,57 @@ def test_extract_resumes_and_overwrite_recomputes(tmp_path, monkeypatch, model):
 
 
 @pytest.mark.parametrize("model", ["ctfm", "ctfm_native"])
-def test_extract_refuses_organ_tasks_with_a_clear_error(tmp_path, monkeypatch, model):
-    import re
-
+def test_extract_supports_organ_tasks_on_the_physical_unit_crop(tmp_path, monkeypatch, model):
+    """CLI ``extract <organ task> --model ctfm|ctfm_native``: one CT-FM input per (scan,
+    organ) sample, the organ's 192^3 crop in HU (z-scores * std + mean, -1024 HU outside
+    the scan) through the CT window, cut to the model's view (D43-D45)."""
     from typer.testing import CliRunner
 
     from tests.test_features import _write_scan_layout
 
     _patch_data_dirs(tmp_path, monkeypatch)
-    _write_scan_layout(tmp_path / "processed" / ORGAN_TASK)
-    fake = FakeCTFM(fail=True)
+    root = tmp_path / "processed" / ORGAN_TASK
+    cases, _ = _write_scan_layout(root)
+    fake = FakeCTFM()
     _patch_model(monkeypatch, fake)
 
     result = CliRunner().invoke(
         features.app, ["extract", ORGAN_TASK, "--model", model, "--device", "cpu"]
     )
-    assert result.exit_code != 0, result.output
-    message = f"{result.output} {result.exception}"
-    assert not isinstance(result.exception, (FileNotFoundError, KeyError, AssertionError)), message
-    assert re.search(r"organ", message, re.IGNORECASE), message
-    out = tmp_path / "processed" / ORGAN_TASK / "features" / model
-    assert not list(out.glob("*.npz"))
-    assert fake.inputs == []
+    assert result.exit_code == 0, f"{result.output} {result.exception!r}"
+
+    # Independent reference: the scan in HU (mean 24, std 500), organ-centred window.
+    image = features._read_b2nd(root / "images" / "s0001.b2nd")[0] * 500.0 + 24.0
+    labels = features._read_b2nd(root / "masks" / "s0001.b2nd")[0]
+    expected = {}
+    for case, label_id in zip(cases, (3, 5), strict=True):
+        nz = np.nonzero(labels == label_id)
+        start = [int(np.floor((nz[a].min() + nz[a].max()) / 2 - 95.5 + 0.5)) for a in range(3)]
+        crop = np.full((192, 192, 192), -1024.0, np.float32)
+        organ = np.zeros((192, 192, 192), np.uint8)
+        src = tuple(slice(max(0, s), min(40, s + 192)) for s in start)
+        dst = tuple(slice(sl.start - s, sl.stop - s) for sl, s in zip(src, start, strict=True))
+        crop[dst], organ[dst] = image[src], labels[src] == label_id
+        expected[case] = (_expected_input(crop, model, "CT"), organ)
+    assert len(fake.inputs) == 2
+    for seen in fake.inputs:
+        hits = [c for c, (e, _) in expected.items() if np.allclose(seen, e, atol=1e-4)]
+        assert len(hits) == 1
+    out = features.features_dir(ORGAN_TASK, model)
+    for case, (expected_input, organ) in expected.items():
+        pooled = np.load(out / f"{case}.npz")
+        assert set(pooled.files) == {"mean", "roi_mean", "roi_margin_mean", "roi_inside"}
+        assert float(pooled["roi_inside"]) == 1.0
+        margin = features.dilate(organ > 0, 10.0)
+        reference = features.pool_features(
+            _fake_fmap(expected_input),
+            _native_mask(organ, model),
+            margin=_native_mask(margin, model),
+        )
+        for key in ("mean", "roi_mean", "roi_margin_mean"):
+            np.testing.assert_allclose(pooled[key], reference[key], rtol=1e-4, err_msg=key)
+    info = json.loads((out / "info.json").read_text())
+    assert info["checkpoint"] == CTFM_CHECKPOINT and info["precision"] == "float32"
 
 
 def test_extract_cnn_still_uses_the_nnfoundation_encoder(tmp_path, monkeypatch):
