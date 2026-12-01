@@ -259,8 +259,9 @@ def summarize(task: str) -> None:
 def slice_rows(
     prefix: str, models: tuple[str, ...], kind: str | None = None, first: int = 1
 ) -> dict:
-    """Rows ``<prefix><first>``... for 2D slice encoders: whole crop, ROI and ROI + 10 mm
-    means per model (as F1-F3), in the order of ``models``. ``kind`` fixes the probe kind."""
+    """Rows ``<prefix><first>``... for model-independent frozen encoders (2D slice encoders,
+    CT-FM): whole crop, ROI and ROI + 10 mm means per model (as F1-F3), in the order of
+    ``models``. ``kind`` fixes the probe kind."""
     return {
         f"{prefix}{first - 1 + i + 3 * k}": (
             lambda p, m=m, pool=pool: f"{m}_frozen_{pool}_{kind or p}"

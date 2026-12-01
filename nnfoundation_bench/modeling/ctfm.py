@@ -62,8 +62,10 @@ def to_unit(volume: np.ndarray, modality: str) -> np.ndarray:
         lo, hi = np.nanpercentile(volume, MR_PERCENTILES)
     else:
         raise ValueError(f"CT-FM inputs: unknown modality {modality!r} (CT, PT or MR)")
-    scaled = (np.asarray(volume, np.float64) - lo) / max(hi - lo, 1e-8)
-    return np.clip(scaled, 0.0, 1.0).astype(np.float32)
+    out = np.asarray(volume).astype(np.float32)  # a copy: the caller's array stays as is
+    out -= np.float32(lo)
+    out /= np.float32(max(hi - lo, 1e-8))
+    return np.clip(out, 0.0, 1.0, out=out)
 
 
 def view_box(shape: tuple[int, ...], spec: CTFMInput) -> tuple[slice, ...]:
@@ -86,8 +88,9 @@ def native_view(
         raise ValueError(f"Crop {volume.shape} and mask {mask.shape} differ in shape")
     box = view_box(volume.shape, spec)
     sub = volume[box]
-    sub = sub.reshape(spec.size[0], spec.z_block, *spec.size[1:]).mean(axis=1)
-    return sub.astype(np.float32), mask[box]
+    if spec.z_block > 1:
+        sub = sub.reshape(spec.size[0], spec.z_block, *spec.size[1:]).mean(axis=1)
+    return sub.astype(np.float32, copy=False), mask[box]
 
 
 def build_ctfm(device: str):

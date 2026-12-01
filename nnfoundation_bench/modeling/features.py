@@ -378,27 +378,30 @@ def extract(
     if not todo:
         return
 
-    roi_names = get_task(task).roi_names
+    roi_names, modality = get_task(task).roi_names, get_task(task).modality
+    precision = "bf16 autocast"
     if slice_encoder:
         from nnfoundation_bench.modeling import slice_features
 
         encoder = slice_features.build_slice_encoder(model, device)
         checkpoint = slice_features.checkpoint(model)
-        samples = _crop_cases(root, todo, images=False)
     elif ctfm_input:
         encoder = ctfm.build_ctfm(device)
         checkpoint = ctfm.checkpoint()
-        samples = _crop_cases(root, todo, images=False)
+        precision = "float32"
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
+    if slice_encoder or ctfm_input:  # these read the QC crops, not the z-scored images
+        samples = _crop_cases(root, todo, images=False)
+    else:
         samples = (_organ_cases if is_organ_task(task) else _crop_cases)(root, todo)
     for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
         margin = None
         if slice_encoder:
             fmap = _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
         elif ctfm_input:
-            unit = ctfm.to_unit(_qc_crop(task, case, mask.shape), get_task(task).modality)
+            unit = ctfm.to_unit(_qc_crop(task, case, mask.shape), modality)
             # The ROI + 10 mm comes from the whole crop: ROI voxels just outside the view
             # still reach into it.
             margin = dilate(mask > 0, ROI_MARGIN_MM)[ctfm.view_box(mask.shape, ctfm_input)]
@@ -424,7 +427,7 @@ def extract(
                 "grid": list(fmap.shape[1:]),
                 "poolings": keys,
                 "roi_margin_mm": ROI_MARGIN_MM,
-                "precision": "float32" if ctfm_input else "bf16 autocast",
+                "precision": precision,
             },
             indent=2,
         )
