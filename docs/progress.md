@@ -12,7 +12,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 
 **Target: HECKTOR HPV classification at AUROC ≥ 0.99.**
 
-## Current status (2026-12-01)
+## Current status (2026-12-09)
 
 | Task | Data | Pipeline | Results |
 |------|------|----------|---------|
@@ -26,7 +26,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 | `rsna_spine_fracture` | 2019 studies unpacked on the NAS, checked (961 positive) | prepare on the host stopped at 1792 of 2019 (tmux session killed 2026-11-18 08:13); rerun resumes | none yet |
 | `upenn_os_*` (4 sequences) | 452 patients on the NAS (`UPENN_GBM`) + OS labels placed by hand (`GBM-UPENN-OS`), all 4 sequences, a mask for each (145 expert) | all 4 prepared on the host: 452 cases, 226 survived 1 year, no failures, no missing ROI; identical labels and splits (D31) | probes, radiomics, age reference, Cox / C-index (D32), fusion (`upenn_os_fused`) done |
 | `hecktor22_rfs_pet`, `hecktor22_rfs_ct` | HECKTOR 2022 challenge on the NAS (training + test with ground truth, `data/raw/HECKTOR2022/`), 827 patients with RFS, all CT, PET and masks present | labels checked on real data (714 labelled, 692 with GTVp); prepare both prepared on the host: 692 cases, 134 positive, 22 without GTVp excluded, no failures; identical labels and splits (D34) | probes, radiomics, age / age+HPV / centre references, Cox / C-index done; official challenge split (`_official`, D37) done |
-| `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 (1228 scans) / MRI v2.0.0 (616) on the NAS, linked in the shared data root | both prepared on the host: CT 70,976 (scan, organ) samples, 98 classes; MRI 8,858 samples, 50 classes; no failures (D43); 2D slice encoders and radiomics on physical-unit organ crops: code + unit tests (D44), host smoke test pending | frozen probes F1-F3 done, 5 folds and official split |
+| `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 (1228 scans) / MRI v2.0.0 (616) on the NAS, linked in the shared data root | both prepared on the host: CT 70,976 (scan, organ) samples, 98 classes; MRI 8,858 samples, 50 classes; no failures (D43); 2D slice encoders and radiomics on physical-unit organ crops (D44), CT-FM (D45) | frozen probes F1-F3, radiomics R1, Curia-2 (C7-C9) and CT-FM (G1-G6) done on both, DINOv2 (B1-B3, B8) on MRI; 5 folds and official split |
 | `brats_gbm_*` (4 sequences) | 1809 scans on the NAS, 1621 with seg; metadata xlsx read | all 4 prepared on the host: 632 cases, 384 GBM, no failures, no missing ROI; identical labels and splits (D28) | probes, radiomics, site and age references, fusion (`brats_gbm_fused`) done |
 
 Next steps:
@@ -80,13 +80,15 @@ Next steps:
 16. Curia at 512 px (C13-C18, D42): code done, smoke-tested on 3 delay cases (0.3-0.4 s
    per case, 2.4 GB GPU). On the host, after the current Curia loop:
    `MODELS="curia_512 curia2_512" RADIOMICS="" scripts/run_probes.sh <task>`.
-17. CT-FM, a second 3D foundation model (G1-G6, D45, #7): code done and unit-tested on
-   synthetic crops; the checkpoint's 161 tensors match MONAI's `SegResEncoder`. Next, the
-   smoke test on the host (3 cases each of STOIC (CT), LLD-MMRI delay (MR) and HECKTOR HPV
-   (PET): finite features, grids (512, 12, 12, 12) / (512, 2, 8, 8), time per case, GPU
-   memory; one case against `lighter_zoo`'s loader, D45), then for a prepared task:
-   `MODELS="ctfm ctfm_native" RADIOMICS="" scripts/run_probes.sh <task>`.
-   Organ tasks (D44 crops) too: `MODELS="ctfm ctfm_native" RADIOMICS="" scripts/run_probes.sh totalseg_ct_organs`.
+17. CT-FM, a second 3D foundation model (G1-G6, D45, #7): checked against `lighter_zoo`
+   (identical maps) and run on lxbelwahoo on every prepared task except `stoic_covid` and
+   the HECKTOR 2022 `hecktor2022_rfs_*` tasks (not prepared). Below the nnFoundation ViT
+   except on HECKTOR HPV and the within-centre RFS on CT (log 2026-12-02). Next: the G rows of the binary-task blocks need Valentin's
+   F / R / B / C results in the same `outputs/results/` before those blocks are regenerated;
+   `stoic_covid` needs `nnfb-data prepare stoic_covid` again in the shared data root (its
+   crop links are missing there), then `MODELS="ctfm ctfm_native" RADIOMICS=""
+   scripts/run_probes.sh stoic_covid`. Organ CT extraction is CPU-bound (GPUs near 0 %):
+   a `--shard i/n` option for `extract` would cut the ~10 h if more organ runs come.
 
 ## Backlog
 
@@ -1031,6 +1033,16 @@ Balanced accuracy, accuracy and macro one-vs-rest AUROC; cells `CNN / ViT`.
 | F1 | 0.567 ± 0.003 / 0.748 ± 0.005 | 0.561 ± 0.004 / 0.748 ± 0.006 | 0.984 ± 0.000 / 0.995 ± 0.000 | 0.633 (n=1) / 0.819 (n=1) | 0.636 (n=1) / 0.822 (n=1) | 0.991 (n=1) / 0.998 (n=1) |
 | F2 | 0.741 ± 0.005 / 0.910 ± 0.002 | 0.741 ± 0.005 / 0.909 ± 0.002 | 0.991 ± 0.000 / 0.999 ± 0.000 | 0.800 (n=1) / 0.934 (n=1) | 0.799 (n=1) / 0.936 (n=1) | 0.995 (n=1) / 0.999 (n=1) |
 | F3 | 0.756 ± 0.006 / 0.929 ± 0.001 | 0.755 ± 0.006 / 0.928 ± 0.002 | 0.992 ± 0.000 / 0.999 ± 0.000 | 0.806 (n=1) / 0.950 (n=1) | 0.807 (n=1) / 0.950 (n=1) | 0.995 (n=1) / 1.000 (n=1) |
+| R1 | 0.608 ± 0.002 | 0.605 ± 0.002 | 0.989 ± 0.000 | 0.646 (n=1) | 0.646 (n=1) | 0.992 (n=1) |
+| C7 | 0.771 ± 0.004 | 0.771 ± 0.005 | 0.996 ± 0.000 | 0.825 (n=1) | 0.832 (n=1) | 0.998 (n=1) |
+| C8 | 0.944 ± 0.002 | 0.943 ± 0.002 | 1.000 ± 0.000 | 0.956 (n=1) | 0.956 (n=1) | 1.000 (n=1) |
+| C9 | 0.948 ± 0.002 | 0.948 ± 0.002 | 1.000 ± 0.000 | 0.968 (n=1) | 0.967 (n=1) | 1.000 (n=1) |
+| G1 | 0.743 ± 0.005 | 0.744 ± 0.006 | 0.996 ± 0.000 | 0.807 (n=1) | 0.813 (n=1) | 0.997 (n=1) |
+| G2 | 0.898 ± 0.002 | 0.898 ± 0.003 | 0.999 ± 0.000 | 0.926 (n=1) | 0.928 (n=1) | 0.999 (n=1) |
+| G3 | 0.900 ± 0.002 | 0.901 ± 0.002 | 0.999 ± 0.000 | 0.929 (n=1) | 0.929 (n=1) | 0.999 (n=1) |
+| G4 | 0.824 ± 0.003 | 0.820 ± 0.004 | 0.997 ± 0.000 | 0.859 (n=1) | 0.856 (n=1) | 0.998 (n=1) |
+| G5 | 0.884 ± 0.003 | 0.884 ± 0.003 | 0.999 ± 0.000 | 0.909 (n=1) | 0.909 (n=1) | 0.999 (n=1) |
+| G6 | 0.888 ± 0.002 | 0.888 ± 0.002 | 0.999 ± 0.000 | 0.913 (n=1) | 0.914 (n=1) | 0.999 (n=1) |
 <!-- end generated -->
 
 <!-- generated: multiclass totalseg_mri_organs* -->
@@ -1039,6 +1051,20 @@ Balanced accuracy, accuracy and macro one-vs-rest AUROC; cells `CNN / ViT`.
 | F1 | 0.256 ± 0.009 / 0.572 ± 0.008 | 0.248 ± 0.014 / 0.544 ± 0.015 | 0.849 ± 0.005 / 0.963 ± 0.002 | 0.389 (n=1) / 0.647 (n=1) | 0.357 (n=1) / 0.612 (n=1) | 0.898 (n=1) / 0.976 (n=1) |
 | F2 | 0.440 ± 0.009 / 0.893 ± 0.010 | 0.461 ± 0.007 / 0.907 ± 0.007 | 0.899 ± 0.008 / 0.997 ± 0.001 | 0.545 (n=1) / 0.909 (n=1) | 0.553 (n=1) / 0.927 (n=1) | 0.939 (n=1) / 0.998 (n=1) |
 | F3 | 0.467 ± 0.012 / 0.879 ± 0.014 | 0.483 ± 0.011 / 0.879 ± 0.010 | 0.910 ± 0.006 / 0.996 ± 0.001 | 0.555 (n=1) / 0.916 (n=1) | 0.568 (n=1) / 0.920 (n=1) | 0.943 (n=1) / 0.999 (n=1) |
+| R1 | 0.471 ± 0.012 | 0.509 ± 0.009 | 0.955 ± 0.003 | 0.523 (n=1) | 0.561 (n=1) | 0.969 (n=1) |
+| B1 | 0.523 ± 0.011 | 0.492 ± 0.019 | 0.956 ± 0.005 | 0.573 (n=1) | 0.554 (n=1) | 0.973 (n=1) |
+| B2 | 0.837 ± 0.005 | 0.858 ± 0.004 | 0.995 ± 0.000 | 0.897 (n=1) | 0.907 (n=1) | 0.998 (n=1) |
+| B3 | 0.824 ± 0.010 | 0.832 ± 0.007 | 0.994 ± 0.001 | 0.880 (n=1) | 0.884 (n=1) | 0.997 (n=1) |
+| B8 | 0.839 ± 0.005 | 0.861 ± 0.005 | 0.996 ± 0.001 | 0.895 (n=1) | 0.906 (n=1) | 0.998 (n=1) |
+| C7 | 0.694 ± 0.010 | 0.663 ± 0.010 | 0.983 ± 0.001 | 0.740 (n=1) | 0.711 (n=1) | 0.988 (n=1) |
+| C8 | 0.943 ± 0.008 | 0.944 ± 0.008 | 0.999 ± 0.000 | 0.962 (n=1) | 0.953 (n=1) | 1.000 (n=1) |
+| C9 | 0.935 ± 0.007 | 0.929 ± 0.008 | 0.999 ± 0.000 | 0.946 (n=1) | 0.937 (n=1) | 0.999 (n=1) |
+| G1 | 0.506 ± 0.017 | 0.482 ± 0.010 | 0.952 ± 0.005 | 0.561 (n=1) | 0.532 (n=1) | 0.969 (n=1) |
+| G2 | 0.770 ± 0.021 | 0.778 ± 0.027 | 0.983 ± 0.004 | 0.832 (n=1) | 0.846 (n=1) | 0.992 (n=1) |
+| G3 | 0.768 ± 0.018 | 0.772 ± 0.015 | 0.983 ± 0.002 | 0.838 (n=1) | 0.839 (n=1) | 0.992 (n=1) |
+| G4 | 0.579 ± 0.013 | 0.551 ± 0.011 | 0.963 ± 0.003 | 0.688 (n=1) | 0.647 (n=1) | 0.975 (n=1) |
+| G5 | 0.750 ± 0.008 | 0.747 ± 0.007 | 0.982 ± 0.002 | 0.821 (n=1) | 0.805 (n=1) | 0.990 (n=1) |
+| G6 | 0.753 ± 0.011 | 0.744 ± 0.011 | 0.983 ± 0.001 | 0.812 (n=1) | 0.799 (n=1) | 0.990 (n=1) |
 <!-- end generated -->
 
 ### kits_liver
@@ -1351,3 +1377,31 @@ None yet.
   exactly. Waiting for the host smoke test.
 - CT-FM merged with #6 (`lluis/dev`): organ tasks now run CT-FM on the physical-unit organ
   crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.
+
+### 2026-12-02
+- CT-FM (D45) on lxbelwahoo. One HECKTOR HPV case through `lighter_zoo`'s own loader gives
+  the same feature map as ours (max abs difference 0.0), so MONAI's default activation and
+  norm are the right ones. Speed on the organ crops, CPU-bound (GPUs near 0 % use):
+  `ctfm` 2.3 / 1.9 samples/s (MRI / CT; CT 70,575 samples in 10.3 h), `ctfm_native`
+  2.9 / 2.15 (CT 9.1 h); Curia-2 3.6 / 1.98 (CT 9.9 h), DINOv2 1.3 (MRI). Probes on every prepared task
+  except `stoic_covid` (its crop links are missing in the shared data root). Results
+  (test AUROC, mean over 5 folds; G1-G3 `ctfm`, G4-G6 `ctfm_native`):
+  - HECKTOR HPV: G1 0.835, level with centre alone (0.839) and above the ViT (0.71-0.77);
+    within-centre only 0.62 (G1) to 0.68 (G6), so most of it is the centre.
+  - HECKTOR 2022 RFS (2-year AUROC): G3 0.640 CT, G6 0.607 PET, about the centre-only
+    reference (0.649) and slightly below the ViT (0.651 CT, 0.658 PET). Within-centre G5
+    0.640 on CT, the best image model there (ViT <= 0.59); on PET below the ViT (G6 0.593
+    vs 0.616). Official split: G6 0.670 PET (ViT 0.690), G3 0.643 CT.
+  - BraTS: G1 0.80-0.83, below the ViT (0.84-0.88, F1) and above radiomics (0.76-0.78).
+  - LLD-MMRI: 0.60-0.71 (best G5 0.714 on DWI), well below the ViT ROI mean (0.70-0.87).
+  - UPENN 1-year OS: 0.52-0.59, below age alone (0.667), like every image model.
+  - STOIC severe: 0.73-0.76.
+  - In most tasks ROI pooling (G2/G3, G5/G6) beats the whole crop (G1/G4); the native
+    72 mm slab (G4-G6) is not better than the 192³ crop.
+- Organ tasks, balanced accuracy over 5 folds (CT / MRI): CT-FM G3 0.900 / G2 0.770, below
+  the ViT (F3 0.929 / F2 0.893) and Curia-2 (C9 0.948 / C8 0.943); DINOv2 B8 0.839 (MRI
+  only); radiomics R1 0.608 / 0.471, the weakest. Organ tables generated on lxbelwahoo
+  (organ blocks only).
+- The binary-task design blocks are not regenerated: their F, R, B and C results are in
+  Valentin's workspace, not in the lxbelwahoo clone where CT-FM ran. Numbers above are
+  quoted from `nnfb-predict table` there.

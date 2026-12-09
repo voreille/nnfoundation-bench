@@ -948,3 +948,8 @@ the rest of D43 stands.
   checkpoint's `config.json` sets only the 4 shape arguments, so activation, norm and kernel
   size are MONAI's defaults; strict loading cannot check those (no parameters). The host
   smoke test compares a few feature maps with `lighter_zoo`'s own loader once.
+- **Checked (2026-12-02):** one HECKTOR HPV case through `lighter_zoo`'s loader gives the
+  same map as ours (max abs difference 0.0), so the MONAI defaults are CT-FM's. Extraction is
+  CPU-bound: 1.9-2.3 samples/s (`ctfm`), 2.15-2.9 (`ctfm_native`) on the organ crops.
+  Results in `progress.md` (log 2026-12-02): below the nnFoundation ViT on most tasks; the
+  native slab is not better than the 192³ crop. The slab question above stays open.
