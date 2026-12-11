@@ -101,6 +101,9 @@ if has_column time && has_column event && ! survival_only; then
   if has_column group; then
     uv run nnfb-cox probe "$TASK" --model covariates --column group
   fi
+elif survival_only && has_column group; then
+  # Centre as a Cox covariate (ref-site row); group_prior above is the centre hazard.
+  uv run nnfb-predict covariate-baseline "$TASK" --column group
 fi
 
 echo "== Design grid"

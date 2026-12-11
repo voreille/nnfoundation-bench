@@ -698,11 +698,12 @@ def probe(
 FUSIONS = ("concat", "mean", "stack")
 
 
-def fused_run_name(model: str, method: str, pooling: str | None) -> str:
-    """``vit_fused_concat_roi_mean_logreg``; radiomics: ``radiomics_original_fused_concat_logreg``."""
+def fused_run_name(model: str, method: str, pooling: str | None, kind: str = "logreg") -> str:
+    """``vit_fused_concat_roi_mean_logreg``; radiomics: ``radiomics_original_fused_concat_logreg``.
+    ``kind`` is the probe: ``cox`` on survival tasks (D46)."""
     if model == "radiomics":
-        return f"radiomics_original_fused_{method}_logreg"
-    return f"{model}_fused_{method}_{pooling}_logreg"
+        return f"radiomics_original_fused_{method}_{kind}"
+    return f"{model}_fused_{method}_{pooling}_{kind}"
 
 
 def check_same_cases(tasks: list[str]) -> None:
@@ -765,12 +766,15 @@ def fuse(
 ) -> None:
     """Late fusion across modalities (D14, D30): M2 concatenation, M3 mean of the
     embeddings (one encoder, one space), M4 score stacking. Results go to
-    ``outputs/results/NAME/`` with ``fusion.json`` naming the source tasks."""
+    ``outputs/results/NAME/`` with ``fusion.json`` naming the source tasks. On survival
+    tasks every probe is a ridge Cox model and M4 stacks the Cox risks (runs ``..._cox``,
+    C-index; D46)."""
     refuse_organ_tasks(*tasks, what="late fusion")
     check_same_cases(tasks)
     (RESULTS_DIR / name).mkdir(parents=True, exist_ok=True)
     (RESULTS_DIR / name / "fusion.json").write_text(json.dumps({"tasks": tasks}, indent=2))
     cases, _, _ = task_labels(name)
+    kind = probe_kind(name)
     methods = method or list(FUSIONS)
     if model == "radiomics":
         from nnfoundation_bench.modeling.radiomics_baseline import load_features
@@ -781,11 +785,15 @@ def fuse(
         groups = {p: [load_pooled(t, model, p, cases) for t in tasks] for p in pooling or POOLINGS}
     for pool, xs in groups.items():
         for m in methods:
-            run = fused_run_name(model, m, pool)
+            run = fused_run_name(model, m, pool, kind)
             if m == "concat":
                 probe_folds(name, run, np.hstack(xs))
             elif m == "mean":
                 probe_folds(name, run, np.mean(xs, axis=0))
+            elif m == "stack" and kind == "cox":
+                from nnfoundation_bench.modeling.cox_probe import stack_cox_folds
+
+                stack_cox_folds(name, run, xs)
             elif m == "stack":
                 stack_folds(name, run, xs)
             else:
@@ -877,6 +885,8 @@ def combine(
     ``<image run>_plus_<columns>_logreg``; compare with the image run and
     ``covariates_<columns>_logreg`` (``<!-- generated: adjusted TASK -->``)."""
     refuse_organ_tasks(task, what="image + covariate blends")
+    if survival_table(task) is not None:
+        raise typer.Exit(f"{task} is a survival task: use nnfb-cox combine (D36, D46)")
     cases, _, _ = task_labels(task)
     columns = column or ["age"]
     x_cov = task_covariates(task, cases, columns)

@@ -216,6 +216,50 @@ def combine_cox_folds(task: str, run: str, x_image: np.ndarray, x_cov: np.ndarra
     return scores
 
 
+def stack_cox_risks(
+    val_risks: np.ndarray, time_val: np.ndarray, event_val: np.ndarray, test_risks: np.ndarray
+) -> np.ndarray:
+    """Score-level fusion (M4) for survival: a Cox model on the per-modality risks (one
+    column each, standardised on val), fitted on val and applied to test. The survival
+    counterpart of ``features.stack_scores``; a small ridge keeps it stable on few events.
+    Falls back to the mean standardised risk if the fit fails."""
+    from sksurv.linear_model import CoxPHSurvivalAnalysis
+    from sksurv.util import Surv
+
+    mean, std = val_risks.mean(0), val_risks.std(0)
+    std = np.where(std > 0, std, 1.0)
+    zv, zt = (val_risks - mean) / std, (test_risks - mean) / std
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            model = CoxPHSurvivalAnalysis(alpha=1.0, n_iter=200)
+            model.fit(zv, Surv.from_arrays(event_val.astype(bool), time_val))
+            return model.predict(zt)
+        except (ValueError, np.linalg.LinAlgError):
+            return zt.mean(1)
+
+
+def stack_cox_folds(task: str, run: str, xs: list[np.ndarray]) -> list[float]:
+    """M4 on a survival task, every fold: one Cox probe per modality (``fit_cox``: train,
+    alpha by val), then ``stack_cox_risks`` on their val risks."""
+    cases, _, splits = task_labels(task)
+    time, event = survival_columns(task, cases)
+    index = {c: i for i, c in enumerate(cases)}
+    scores = []
+    for fold, split in enumerate(splits):
+        idx = {k: np.array([index[c] for c in v]) for k, v in split.items()}
+        va, te, n_val = idx["val"], idx["test"], len(idx["val"])
+        both = {**idx, "test": np.concatenate([va, te])}
+        risks = np.column_stack([fit_cox(x, time, event, both)[0] for x in xs])
+        risk = stack_cox_risks(risks[:n_val], time[va], event[va], risks[n_val:])
+        info = {"num_modalities": len(xs)}
+        scores.append(
+            save_cox_fold(task, run, fold, split["test"], time[te], event[te], risk, info)
+        )
+    logger.info(f"{run}: test C-index {np.mean(scores):.4f} ± {np.std(scores, ddof=1):.4f}")
+    return scores
+
+
 @app.command()
 def combine(
     task: str,

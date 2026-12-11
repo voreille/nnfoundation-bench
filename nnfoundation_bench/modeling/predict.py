@@ -373,20 +373,34 @@ def auroc_stats(task: str, within_group: bool = False) -> pd.DataFrame:
     rows = []
     for path in (RESULTS_DIR / task).glob("*/fold*/predictions.csv"):
         cases = pd.read_csv(path, dtype={"case_id": str})
-        if "score" not in cases:  # nnfb-cox runs (D32): ``risk``, no class score
-            continue
         group = cases["case_id"].map(groups).to_numpy()
-        score = cases["score"].to_numpy()
         if key == "cindex":
+            # Survival task: Cox runs only, whichever command wrote them (D46).
+            if (risk := risk_column(cases)) is None:
+                continue
             value = within_group_cindex(
-                cases["event"].to_numpy(), cases["time"].to_numpy(), score, group
+                cases["event"].to_numpy(), cases["time"].to_numpy(), risk, group
             )
         else:
-            value = within_group_auroc(cases["label"].to_numpy(), score, group)
+            if "score" not in cases:  # nnfb-cox runs (D32): ``risk``, no class score
+                continue
+            value = within_group_auroc(cases["label"].to_numpy(), cases["score"].to_numpy(), group)
         rows.append({"run": path.parent.parent.name, key: value})
     if not rows:
         return empty
     return pd.DataFrame(rows).groupby("run")[key].agg(["mean", "std", "count"])
+
+
+def risk_column(cases: pd.DataFrame) -> np.ndarray | None:
+    """Cox risk of a predictions.csv: ``risk`` (nnfb-cox, Cox stacking and blends) or
+    ``score`` (``nnfb-features`` Cox probes on survival tasks); None without time/event
+    (an AUROC run)."""
+    if not {"time", "event"} <= set(cases):
+        return None
+    for column in ("risk", "score"):
+        if column in cases:
+            return cases[column].to_numpy(float)
+    return None
 
 
 def format_auroc(row: pd.Series, n_folds: int = 5) -> str:
@@ -481,12 +495,12 @@ def cindex_stats(task: str, within_group: bool = False) -> pd.DataFrame:
         rows = []
         for path in (RESULTS_DIR / task).glob("*/fold*/predictions.csv"):
             cases = pd.read_csv(path, dtype={"case_id": str})
-            if "risk" not in cases:  # AUROC runs
+            if (risk := risk_column(cases)) is None:  # AUROC runs
                 continue
             c = within_group_cindex(
                 cases["time"].to_numpy(float),
                 cases["event"].to_numpy(int),
-                cases["risk"].to_numpy(float),
+                risk,
                 cases["case_id"].map(groups).to_numpy(),
             )
             rows.append({"run": path.parent.parent.name, "cindex": c})
@@ -504,15 +518,17 @@ def cindex_summary(task: str, within_group: bool = False) -> pd.Series:
 def adjusted_table(task: str) -> str:
     """Image + covariate blends (D36) of TASK next to their parts: for every
     ``<image>_plus_<columns>`` run, the rows ``covariates_<columns>``, ``<image>`` and the
-    blend, with AUROC and C-index (plus within-centre columns for tasks with groups)."""
+    blend, with AUROC and C-index (plus within-centre columns for tasks with groups);
+    survival-only tasks show the C-index columns only."""
     has_groups = task_groups(task) is not None
-    stats = {
-        "AUROC": auroc_stats(task),
-        "C-index": cindex_stats(task),
-    }
+    survival_only = survival_table(task) is not None  # C-index only (D46)
+    stats = {"C-index": cindex_stats(task)}
+    if not survival_only:
+        stats["AUROC"] = auroc_stats(task)
     if has_groups:
-        stats["Within-centre AUROC"] = auroc_stats(task, within_group=True)
         stats["Within-centre C-index"] = cindex_stats(task, within_group=True)
+        if not survival_only:
+            stats["Within-centre AUROC"] = auroc_stats(task, within_group=True)
     columns = [c for c in ("AUROC", "Within-centre AUROC", "C-index", "Within-centre C-index")
                if c in stats]  # fmt: skip
     runs = {r for s in stats.values() for r in s.index}

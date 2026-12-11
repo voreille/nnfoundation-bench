@@ -115,6 +115,62 @@ def test_fuse_writes_every_method_under_the_fused_name(tmp_path, monkeypatch):
             assert metrics["auroc"] > 0.9
 
 
+def test_fuse_survival_tasks_uses_cox_probes_and_cox_stacking(tmp_path, monkeypatch):
+    """Survival-only sources (label = event, time/event in labels.csv, D46): every fused
+    run is ``..._cox`` with a C-index, and M4 stacks Cox risks."""
+    import pandas as pd
+
+    from nnfoundation_bench.modeling import cox_probe, survival
+
+    _fusion_fixture(tmp_path, monkeypatch)
+    rng = np.random.default_rng(1)
+    for task in ("a", "b"):
+        root = tmp_path / "processed" / task
+        labels = json.loads((root / "labels.json").read_text())
+        cases = sorted(labels)
+        # Modality "b" features shift by 3 * label; make that the hazard: label 1 dies early.
+        time = [float(rng.uniform(10, 100) if labels[c] else rng.uniform(200, 400)) for c in cases]
+        event = [1 if i % 5 else 0 for i in range(len(cases))]
+        pd.DataFrame({"case_id": cases, "label": event, "time": time, "event": event}).to_csv(
+            root / "labels.csv", index=False
+        )
+        (root / "labels.json").write_text(json.dumps(dict(zip(cases, event, strict=True))))
+    for module in (survival, cox_probe):
+        monkeypatch.setattr(module, "PROCESSED_DATA_DIR", tmp_path / "processed")
+    monkeypatch.setattr(
+        cox_probe, "results_dir", lambda t, run, fold: tmp_path / "results" / t / run / str(fold)
+    )
+    features.fuse(["a", "b"], name="ab", model="vit", pooling=["roi_mean"], method=None)
+    out = tmp_path / "results" / "ab"
+    for m in features.FUSIONS:
+        metrics = json.loads((out / f"vit_fused_{m}_roi_mean_cox/0/metrics.json").read_text())
+        assert "cindex" in metrics and "auroc" not in metrics
+        if m != "mean":  # times are random within a label, so ~0.75 is the ceiling here
+            assert metrics["cindex"] > 0.65
+    assert not list(out.glob("*_logreg"))
+
+
+def test_stack_cox_risks_learns_which_modality_to_trust():
+    from nnfoundation_bench.modeling.cox_probe import cindex, stack_cox_risks
+
+    rng = np.random.default_rng(0)
+    time = rng.uniform(10, 400, 80)
+    event = (rng.uniform(size=80) > 0.2).astype(int)
+    good = -np.log(time) + rng.normal(0, 0.1, 80)  # higher risk = shorter time
+    risks = np.column_stack([rng.normal(size=80), good])
+    test = stack_cox_risks(risks[::2], time[::2], event[::2], risks[1::2])
+    assert cindex(time[1::2], event[1::2], test) > 0.85
+
+
+def test_combine_refuses_survival_tasks(tmp_path, monkeypatch):
+    import pytest
+    import typer
+
+    monkeypatch.setattr(features, "survival_table", lambda task: object())
+    with pytest.raises(typer.Exit, match="nnfb-cox combine"):
+        features.combine("hecktor22_rfs_pet", model="vit", pooling=None, column=None)
+
+
 def test_fuse_refuses_tasks_with_different_splits(tmp_path, monkeypatch):
     import pytest
     import typer
