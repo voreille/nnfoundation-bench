@@ -12,7 +12,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 
 **Target: HECKTOR HPV classification at AUROC ≥ 0.99.**
 
-## Current status (2026-12-09)
+## Current status (2026-12-10)
 
 | Task | Data | Pipeline | Results |
 |------|------|----------|---------|
@@ -24,8 +24,8 @@ as input channels, ROI handling, and how to pool features within a ROI.
 | `stoic_severe`, `stoic_covid` | 2000 scans | both prepared: 2000 cases, no failures; `stoic_covid` links the crops, features and radiomics of `stoic_severe` | frozen probes and radiomics done for both |
 | `hecktor2022_rfs_ct`, `hecktor2022_rfs_pet` | HECKTOR 2022 train + test on the NAS, all checked: 827 patients with RFS, 174 relapses, 9 centres | preprocessing smoke-tested on 5 cases (PET and CT crops on the same grid, labels 1/2 kept); Cox probe, C-index and per-ROI poolings written and smoke-tested on 30 cases (D27); `_official` variants registered (D37); prepare to run on the host | none yet |
 | `rsna_spine_fracture` | 2019 studies unpacked on the NAS, checked (961 positive) | prepare on the host stopped at 1792 of 2019 (tmux session killed 2026-11-18 08:13); rerun resumes | none yet |
-| `upenn_os_*` (4 sequences) | 452 patients on the NAS (`UPENN_GBM`) + OS labels placed by hand (`GBM-UPENN-OS`), all 4 sequences, a mask for each (145 expert) | all 4 prepared on the host: 452 cases, 226 survived 1 year, no failures, no missing ROI; identical labels and splits (D31) | probes, radiomics, age reference, Cox / C-index (D32), fusion (`upenn_os_fused`) done |
-| `hecktor22_rfs_pet`, `hecktor22_rfs_ct` | HECKTOR 2022 challenge on the NAS (training + test with ground truth, `data/raw/HECKTOR2022/`), 827 patients with RFS, all CT, PET and masks present | labels checked on real data (714 labelled, 692 with GTVp); prepare both prepared on the host: 692 cases, 134 positive, 22 without GTVp excluded, no failures; identical labels and splits (D34) | probes, radiomics, age / age+HPV / centre references, Cox / C-index done; official challenge split (`_official`, D37) done |
+| `upenn_os_*` (4 sequences) | 452 patients on the NAS (`UPENN_GBM`) + OS labels placed by hand (`GBM-UPENN-OS`), all 4 sequences, a mask for each (145 expert) | all 4 prepared on the host: 452 cases, 226 survived 1 year, no failures, no missing ROI; identical labels and splits (D31) | probes, radiomics, age reference, Cox / C-index (D32), fusion (`upenn_os_fused`) done. **Survival-only since D46** (C-index only, splits unchanged): rerun probes + fusion on the host |
+| `hecktor22_rfs_pet`, `hecktor22_rfs_ct` | HECKTOR 2022 challenge on the NAS (training + test with ground truth, `data/raw/HECKTOR2022/`), 827 patients with RFS, all CT, PET and masks present | labels checked on real data (714 labelled, 692 with GTVp); prepare both prepared on the host: 692 cases, 134 positive, 22 without GTVp excluded, no failures; identical labels and splits (D34) | probes, radiomics, age / age+HPV / centre references, Cox / C-index done; official challenge split (`_official`, D37) done. **Survival-only since D46**: patients censored before 2 years now kept (~795 instead of 692), so re-prepare and rerun everything on the host |
 | `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 (1228 scans) / MRI v2.0.0 (616) on the NAS, linked in the shared data root | both prepared on the host: CT 70,976 (scan, organ) samples, 98 classes; MRI 8,858 samples, 50 classes; no failures (D43); 2D slice encoders and radiomics on physical-unit organ crops (D44), CT-FM (D45) | frozen probes F1-F3, radiomics R1, Curia-2 (C7-C9) and CT-FM (G1-G6) done on both, DINOv2 (B1-B3, B8) on MRI; 5 folds and official split |
 | `brats_gbm_*` (4 sequences) | 1809 scans on the NAS, 1621 with seg; metadata xlsx read | all 4 prepared on the host: 632 cases, 384 GBM, no failures, no missing ROI; identical labels and splits (D28) | probes, radiomics, site and age references, fusion (`brats_gbm_fused`) done |
 
@@ -34,12 +34,26 @@ Next steps:
    phases.
 2. BraTS: age references and fusion done. Next: a generated age-and-site stratified AUROC
    (see Results) and age-adjusted probes (D29 open).
-3. UPENN survival: probes, Cox, fusion and image + age blends (D36) done; the images add
-   little over age (C-index 0.629 vs 0.619).
-4. HECKTOR 2022, our 2-year variant `hecktor22_rfs_*` (D34): probes, Cox, within-centre
-   C-index (D35), image + covariate blends (D36) and PET + CT fusion done.
-   Official challenge split (D37) done: ViT 0.678-0.690 single, 0.683-0.691 PET + CT fused;
-   radiomics level with it (0.662-0.667). Next: bootstrap CI on the single test set.
+3. **Survival tasks, C-index only (D46, 2026-12-10).** `upenn_os_*` and `hecktor22_rfs_*` are
+   now survival-only (label = event): every probe is Cox, fusion and blends give the C-index.
+   On the host, in this order (features are cached, so only new cases are extracted):
+   - UPENN (splits unchanged): for each `<seq>` in `t1 t1gd t2 flair`:
+     `uv run nnfb-data prepare upenn_os_<seq>` (rewrites labels only), then
+     `scripts/run_probes.sh upenn_os_<seq>`; then
+     `uv run nnfb-features fuse upenn_os_t1 upenn_os_t1gd upenn_os_t2 upenn_os_flair --name upenn_os_fused --model vit`
+     (and `--model cnn`, `--model radiomics`), and
+     `uv run nnfb-cox combine upenn_os_<seq> --model vit --column age` (and `cnn`, `radiomics`).
+   - HECKTOR22 (cohort grows to ~795, new splits): `uv run nnfb-data prepare hecktor22_rfs_pet`,
+     `... prepare hecktor22_rfs_ct`, `scripts/run_probes.sh` on both, then
+     `prepare` + `run_probes.sh` on `hecktor22_rfs_<pet|ct>_official`; fusion
+     `uv run nnfb-features fuse hecktor22_rfs_pet hecktor22_rfs_ct --name hecktor22_rfs_fused --model vit`
+     (and the `_official` pair, `--name hecktor22_rfs_fused_official`); blends
+     `uv run nnfb-cox combine hecktor22_rfs_<pet|ct> --model vit --column group` (and `--column age --column hpv --column group`).
+   - Then `table --update` where all results are, and drop the `cindex` / `cindex-within`
+     blocks of these tasks: their `design` / `design-within` blocks then show the same C-index.
+     Add the slice-encoder and CT-FM models (`MODELS=...`) to `run_probes.sh` if wanted.
+4. HECKTOR 2022, our variant `hecktor22_rfs_*` (D34): AUROC results below predate D46 (2-year
+   label, 692 patients). Next after the rerun: bootstrap CI on the single official test set.
 5. HECKTOR 2022 RFS (D26, D27): code done. On the host, in this order (an `_official`
    task needs its parent prepared; it reuses the parent's features):
    `prepare hecktor2022_rfs_ct`, `prepare hecktor2022_rfs_pet`, `run_probes.sh` on both,
@@ -565,8 +579,10 @@ Age and fusion, 2026-11-18:
 
 ### upenn_os_*
 
-452 patients, 226 survived 1 year; 180 train, 46 val, 226 test per split. AUROC
-(1-year OS), then the C-index of the Cox probes (D32), then the fused runs:
+452 patients, 226 survived 1 year; 180 train, 46 val, 226 test per split. **Since D46
+(2026-12-10) a survival-only task: C-index only.** The AUROC tables below (1-year OS) are
+from before and give way to the C-index at the next `table --update` after the host rerun;
+the `cindex` block is already the reported metric. Then the fused runs:
 
 Results, 2026-11-19:
 - **Age alone beats every imaging probe:** 1-year AUROC 0.667, C-index 0.619. The best
@@ -723,7 +739,10 @@ Image + age (D36), one table per sequence:
 ### hecktor22_rfs_*
 
 692 patients (GTVp present), 134 recurrences within 2 years, 169 events overall;
-9 centres. AUROC (2-year recurrence), within-centre AUROC, then the C-index (D32, D34):
+9 centres. AUROC (2-year recurrence), within-centre AUROC, then the C-index (D32, D34).
+**Since D46 (2026-12-10) a survival-only task on all ~795 patients with a GTVp (censored
+before 2 years now kept): C-index only.** Everything below is from the 2-year cohort and
+is replaced after the host rerun.
 
 Results, 2026-11-19:
 - **Centre is the strongest single predictor:** centre alone 0.649 AUROC (`ref`) and 0.613
@@ -1377,6 +1396,18 @@ None yet.
   exactly. Waiting for the host smoke test.
 - CT-FM merged with #6 (`lluis/dev`): organ tasks now run CT-FM on the physical-unit organ
   crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.
+
+### 2026-12-10
+- Survival tasks report the C-index only (D46, user's choice). `upenn_os_*` and
+  `hecktor22_rfs_*` are survival-only now (`label` = `event`): probes, radiomics, references
+  and fusion fit Cox models. UPENN stratifies on the former 1-year label, so its 5 splits
+  are unchanged (checked). HECKTOR22 keeps the patients censored before 2 years (~795 with a
+  GTVp instead of 692); the user kept both HECKTOR variants. Code: `nnfb-features fuse`
+  names survival runs `_cox` and stacks Cox risks (M4, `cox_probe.stack_cox_risks`);
+  `nnfb-features combine` refuses survival tasks (use `nnfb-cox combine`); within-centre
+  C-index tables read Cox runs from either command and skip the old AUROC runs; the
+  `adjusted` block is C-index only on survival tasks; `run_probes.sh` adds the centre-only
+  Cox reference. Unit-tested; host rerun in next step 3.
 
 ### 2026-12-02
 - CT-FM (D45) on lxbelwahoo. One HECKTOR HPV case through `lighter_zoo`'s own loader gives

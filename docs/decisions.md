@@ -557,7 +557,7 @@ Implements M2-M4 of D14.
 - **Open:** M4's stacker is fitted on val only (64 cases on BraTS, 50 on LLD-MMRI); on small
   tasks (HECKTOR, 10 val cases) it will be noisy. M5 (learned attention) still planned.
 
-## D31. UPENN-GBM overall survival: 1-year label plus time/event, one task per sequence (active, 2026-11-18)
+## D31. UPENN-GBM overall survival: 1-year label plus time/event, one task per sequence (label superseded by D46, 2026-11-18)
 - **Fact:** UPENN-GBM (TCIA NIfTI release on the NAS, `data/raw/UPENN_GBM/`) has pre-operative
   studies `UPENN-GBM-<n>_11` with T1, T1GD, T2 and FLAIR in the BraTS 2021 layout (240 x 240 x
   155 at 1 mm, skull-stripped), expert-corrected tumour masks for some studies and automatic
@@ -602,7 +602,7 @@ Implements M2-M4 of D14.
   `cox_probe.py` / `nnfb-cox` here to avoid a merge clash). Fine-tuning for survival is not
   covered (glovita trains classifiers only).
 
-## D33. Survival-only tasks vs tasks with a binary label plus time/event (active, 2026-11-19)
+## D33. Survival-only tasks vs tasks with a binary label plus time/event (binary-label kind superseded by D46, 2026-11-19)
 Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ours: UPENN
 1-year label, `nnfb-cox`).
 - **Choice:**
@@ -625,7 +625,7 @@ Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ou
   the same pipeline and alphas; fold them into one. Fused survival-only tasks get `_logreg`
   run names from `nnfb-features fuse` although their probe is Cox.
 
-## D34. HECKTOR 2022 recurrence-free survival: 2-year label plus time/event, PET and CT (active, 2026-11-19)
+## D34. HECKTOR 2022 recurrence-free survival: 2-year label plus time/event, PET and CT (label and cohort superseded by D46, 2026-11-19)
 - **Fact:** the HECKTOR 2022 challenge release (NAS, linked as `data/raw/HECKTOR2022/`, the
   three folders Valentin set up) has NIfTI CT (HU), PET (SUV, own grid) and masks on the CT
   grid (1 GTVp, 2 GTVn) for 524 training (7 centres) + 359 test patients (CHB, MDA, USZ), the
@@ -953,3 +953,44 @@ the rest of D43 stands.
   CPU-bound: 1.9-2.3 samples/s (`ctfm`), 2.15-2.9 (`ctfm_native`) on the organ crops.
   Results in `progress.md` (log 2026-12-02): below the nnFoundation ViT on most tasks; the
   native slab is not better than the 192³ crop. The slab question above stays open.
+
+## D46. Survival tasks report the C-index only: UPENN OS and HECKTOR22 RFS become survival-only (active, 2026-12-10)
+Supersedes the binary labels of D31 (UPENN, survived 1 year) and D34 (HECKTOR22, recurrence
+within 2 years), and the second kind of task in D33 (binary label plus time/event).
+- **Choice:**
+  - Every survival task is survival-only (D27, D33): `label` = `event`, every probe is a
+    ridge Cox model (runs `_cox`), and every table shows the C-index (plus the within-centre
+    C-index, D35, where there are centres). No AUROC on a clinical horizon any more.
+  - `upenn_os_*`: `label` = `event` (1 for all: no censoring, D31). The splits stratify on
+    `stratum` = survived 1 year, the former label, so they are **unchanged** (checked: same
+    5 splits) and the earlier `nnfb-cox` results stay valid.
+  - `hecktor22_rfs_*`: `label` = `event` (`Relapse`), `stratum` = centre x event. The
+    2-year landmark filter is dropped: patients censored before 2 years are **kept** (it
+    was there only to define the binary label, and it biases a survival cohort). Expected
+    ~795 patients with a GTVp (was 692), so the crops of the newly included patients, the
+    splits and every result are new. Still differs from `hecktor2022_rfs_*` (D26) by the
+    crop (GTVp vs GTVp ∪ GTVn), the GTVp requirement and its `age` / `hpv` covariates
+    (user's choice: keep both).
+  - Late fusion (`nnfb-features fuse`) on survival tasks: concat and mean fit the Cox
+    probe (`probe_folds` already did), runs are named `..._cox` (D33's open item), and M4
+    stacks the per-modality Cox risks with a Cox model fitted on val (ridge alpha 1, on
+    val-standardised risks; `cox_probe.stack_cox_risks`), the survival analogue of the
+    logistic stacker.
+  - Image + covariate blends: `nnfb-cox combine` (D36); `nnfb-features combine` refuses
+    survival tasks. `run_probes.sh` adds the centre-only Cox reference (`ref-site`,
+    `covariates_group_cox`) on survival-only tasks with centres.
+  - Tables: the within-centre C-index reads Cox runs from either command (`score` or
+    `risk` column, `predict.risk_column`) and skips the old AUROC runs that stay in
+    `outputs/results/`; the `adjusted` block shows only C-index columns on survival-only
+    tasks.
+- **Why:** the user wants one metric for survival everywhere. A horizon label throws away
+  the time to event, needs a cohort cut (D34) and is not what the challenge or the
+  survival literature reports.
+- **Rejected:** keeping the binary tasks and only hiding their AUROC blocks (fused tasks
+  would still have no C-index, and two task kinds would stay in the code); keeping
+  HECKTOR22's 2-year cohort for comparability with its old results (the cut only made sense
+  for the binary label); retiring `hecktor22_rfs_*` in favour of `hecktor2022_rfs_*`.
+- **Open:** the two Cox implementations of D33 (`survival.fit_cox_probe`,
+  `cox_probe.fit_cox`) are still both in use (probes vs `nnfb-cox` combine and stacking).
+  Old `_logreg` AUROC results of these tasks stay on disk but leave the docs. UPENN's
+  C-index has no censoring (D31's open point still applies).

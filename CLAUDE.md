@@ -62,12 +62,13 @@ code skips work that is already done.
   (concat, mean, stack; D30) of single-modality tasks with identical labels and splits.
   Results go to `outputs/results/<fused>/`; `fusion.json` names the sources.
 - `uv run nnfb-cox probe <task> --model cnn|vit|radiomics|covariates`: ridge Cox probe per fold
-  for survival tasks (`time`, `event` in labels.csv), test C-index (D32). Runs `*_cox`; grid
-  in `<!-- generated: cindex <tasks> -->` blocks; within-centre C-index in `cindex-within`
-  blocks (D35).
+  for tasks with `time`, `event` *and* a binary label of their own (D32); it refuses
+  survival-only tasks, which since D46 are all our survival tasks (their probes are Cox
+  already). Grids `<!-- generated: cindex <tasks> -->`, `cindex-within` (D35).
 - `uv run nnfb-features combine <task> --model ... --column age [--column group]` and
   `uv run nnfb-cox combine ...`: image probe + covariate probe blended on val (D36), runs
   `<image run>_plus_<cols>_<logreg|cox>`; `<!-- generated: adjusted <task> -->` tables.
+  Survival tasks use `nnfb-cox combine` only (`nnfb-features combine` refuses them).
 - `uv run nnfb-features extract <task> --model cnn|vit` then `probe <task> --model ...`:
   frozen-encoder features mean-pooled over the whole crop, the ROI and the ROI + 10 mm, and a
   logistic-regression probe per fold. Runs are named `<model>_frozen_<pooling>_logreg`.
@@ -88,9 +89,10 @@ code skips work that is already done.
   (balanced accuracy; `<!-- generated: multiclass <tasks> -->`). Probe-only: other commands
   refuse them. Slice encoders and radiomics see the organ crop in HU / MR units
   (`organ_crop_units`: `z * std + mean`, D44); radiomics `--classifier enet` is refused.
-- **Survival tasks** (`labels.csv` has `time`, `event`; HECKTOR 2022 RFS): every probe is a
-  ridge Cox model, runs end in `_cox`, and the metric is the C-index (`cindex`), plus a
-  within-centre C-index (D27). Code in `modeling/survival.py`.
+- **Survival tasks** (`labels.csv` has `time`, `event` and `label` = `event`: HECKTOR 2022 RFS,
+  `hecktor22_rfs_*`, `upenn_os_*`): every probe is a ridge Cox model, runs end in `_cox`, and
+  the metric is the C-index (`cindex`) only, plus a within-centre C-index (D27, D46). Fusion
+  stacks Cox risks (M4). Code in `modeling/survival.py`, `modeling/cox_probe.py`.
 - `uv run nnfb-radiomics extract <task>` then `probe <task>`: pyradiomics baseline (107
   original-image features) in the ROI of the QC crops, same probe and splits as the
   embeddings (R1, `radiomics_original_logreg`). The filtered set (`--features filtered`) and
