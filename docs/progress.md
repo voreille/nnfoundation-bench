@@ -1345,7 +1345,14 @@ None yet.
   parallel load, 2-5 GB GPU.
 - T1 (nnFoundation ViT, full fine-tuning, paper recipe) on `lld_mmri_malignant_delay` fold 0
   finished on the host (2026-11-28): 100 epochs in ~50 h on one H100 (11-26 15:39 to 11-28
-  17:19). Best val AUROC 0.908 at epoch 34 (last epoch 0.883). Test AUROC not computed yet
-  (`nnfb-predict predict`). For comparison, the three DINOv2 slicetune runs (5 folds each,
+  17:19). Best val AUROC 0.908 at epoch 34 (last epoch 0.883). For comparison, the three DINOv2 slicetune runs (5 folds each,
   in parallel on GPU 1) took 3.1 h (head only), 6.7 h (LoRA + ROI attention) and 8 h (LoRA +
   CLS attention), including ~10-13 min of case loading.
+
+### 2026-12-16
+- T1 fold 0 test AUROC (best checkpoint, 249 cases): **0.818** (AP 0.830). Same split: L2
+  0.918, L3 0.913, B2 0.912, F2 0.860, R1 0.760, L1 0.752, F1 0.679. Full fine-tuning of
+  the ViT (~50 GPU hours) is below its own frozen ROI-mean probe (F2, ~15 min extraction)
+  and below every ROI-based run; val (0.908 on 50 cases) overstated it. T1 pools the whole
+  crop (CLS token, as in the paper), and lands between F1 and F2. One fold only; `last`
+  checkpoint not scored yet.
