@@ -1343,3 +1343,9 @@ None yet.
   overfits fast (train focal loss -> 0; best val epoch 1-9 on 4 of 5 splits), so the
   50-case val selection does most of the work. ~25-90 s per epoch depending on the
   parallel load, 2-5 GB GPU.
+- T1 (nnFoundation ViT, full fine-tuning, paper recipe) on `lld_mmri_malignant_delay` fold 0
+  finished on the host (2026-11-28): 100 epochs in ~50 h on one H100 (11-26 15:39 to 11-28
+  17:19). Best val AUROC 0.908 at epoch 34 (last epoch 0.883). Test AUROC not computed yet
+  (`nnfb-predict predict`). For comparison, the three DINOv2 slicetune runs (5 folds each,
+  in parallel on GPU 1) took 3.1 h (head only), 6.7 h (LoRA + ROI attention) and 8 h (LoRA +
+  CLS attention), including ~10-13 min of case loading.
