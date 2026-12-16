@@ -54,7 +54,7 @@ from nnfoundation_bench.modeling.survival import (
     survival_metrics,
     survival_table,
 )
-from nnfoundation_bench.weights import MODELS, get_checkpoint
+from nnfoundation_bench.weights import MODELS, RELEASE_MODELS, get_checkpoint
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -445,8 +445,8 @@ def extract(
     elif fomo_input:
         encoder = fomo25.build_fomo25(device)
         checkpoint = fomo25.checkpoint()
-        info = {"sha256": fomo25.checkpoint_sha256(), "features": fomo_input.features}
-        precision = "bf16 autocast" if torch.device(device).type == "cuda" else "float32"
+        info = {"sha256": RELEASE_MODELS["fomo25"].sha256, "features": fomo_input.features}
+        precision = fomo25.precision(device)
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
@@ -463,20 +463,20 @@ def extract(
                 if organ
                 else _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
             )
-        elif ctfm_input:
-            crop = array if organ else _qc_crop(task, case, mask.shape)
-            unit = ctfm.to_unit(crop, modality)
-            # The ROI + 10 mm comes from the whole crop: ROI voxels just outside the view
+        elif ctfm_input or fomo_input:
+            # Intensities are scaled on the whole crop, then cut to the model's view. The
+            # ROI + 10 mm comes from the whole crop too: ROI voxels just outside the view
             # still reach into it.
-            margin = dilate(mask > 0, ROI_MARGIN_MM)[ctfm.view_box(mask.shape, ctfm_input)]
-            volume, mask = ctfm.native_view(unit, mask, ctfm_input)
-            fmap = ctfm.ctfm_feature_map(encoder, volume, device)
-        elif fomo_input:
             crop = array if organ else _qc_crop(task, case, mask.shape)
-            unit = fomo25.to_unit(crop)  # on the whole crop, before the view (as CT-FM)
-            margin = dilate(mask > 0, ROI_MARGIN_MM)[fomo25.view_box(mask.shape, fomo_input.size)]
-            volume, mask = fomo25.native_view(unit, mask, fomo_input.size)
-            fmap = fomo25.fomo25_feature_map(encoder, volume, fomo_input.features, device)
+            margin = dilate(mask > 0, ROI_MARGIN_MM)
+            if ctfm_input:
+                margin = margin[ctfm.view_box(mask.shape, ctfm_input)]
+                volume, mask = ctfm.native_view(ctfm.to_unit(crop, modality), mask, ctfm_input)
+                fmap = ctfm.ctfm_feature_map(encoder, volume, device)
+            else:
+                margin = margin[fomo25.view_box(mask.shape, fomo_input.size)]
+                volume, mask = fomo25.native_view(fomo25.to_unit(crop), mask, fomo_input.size)
+                fmap = fomo25.fomo25_feature_map(encoder, volume, fomo_input.features, device)
         else:
             image = torch.from_numpy(array)[None]
             with torch.no_grad(), torch.autocast(torch.device(device).type, dtype=torch.bfloat16):

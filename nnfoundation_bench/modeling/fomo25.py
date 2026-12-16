@@ -48,15 +48,18 @@ FOMO25_MODELS = {
 FOREGROUND_PERCENTILE = 99.0
 # Fraction of the intensity range above the minimum still counted as background (D47).
 BACKGROUND_TOLERANCE = 1e-5
-CHECKPOINT_TAG = "v1.0.1"
+BF16 = "bf16 autocast"
 
 
 def checkpoint() -> str:
-    return f"jbanusco/fomo25@{CHECKPOINT_TAG}"
+    """``<owner>/<repo>@<tag>`` of the pinned release (from its download URL)."""
+    parts = RELEASE_MODELS["fomo25"].url.split("/")  # https: '' github.com owner repo ...
+    return f"{parts[3]}/{parts[4]}@{parts[-2]}"
 
 
-def checkpoint_sha256() -> str:
-    return RELEASE_MODELS["fomo25"].sha256
+def precision(device: str) -> str:
+    """bf16 autocast on CUDA (the model was trained bf16-mixed), float32 elsewhere."""
+    return BF16 if device.startswith("cuda") else "float32"
 
 
 def to_unit(volume: np.ndarray) -> np.ndarray:
@@ -69,9 +72,10 @@ def to_unit(volume: np.ndarray) -> np.ndarray:
     float32 rounding error away from the exact pad value."""
     v = np.asarray(volume, np.float32)
     finite = np.isfinite(v)
-    if not finite.any():
+    values = v if finite.all() else v[finite]
+    if not values.size:
         return np.zeros(v.shape, np.float32)
-    lo, top = v[finite].min(), v[finite].max()
+    lo, top = values.min(), values.max()
     foreground = finite & (v > lo + BACKGROUND_TOLERANCE * (top - lo))
     if not foreground.any():
         return np.zeros(v.shape, np.float32)
@@ -138,14 +142,14 @@ def build_fomo25(device: str):
 
 def fomo25_feature_map(model, volume: np.ndarray, features: str, device: str) -> np.ndarray:
     """(C, gz, gy, gx) float32 LPS map of a (z, y, x) LPS volume in [0, 1], cut to the view:
-    the model sees it as RAS. bf16 autocast on CUDA (trained bf16-mixed), float32 on CPU."""
+    the model sees it as RAS. Precision as ``precision(device)``."""
     import torch
 
     x = torch.from_numpy(np.ascontiguousarray(to_ras(volume), np.float32))[None, None]
-    device_type = torch.device(device).type
+    bf16 = precision(device) == BF16
     with (
         torch.no_grad(),
-        torch.autocast(device_type, dtype=torch.bfloat16, enabled=device_type == "cuda"),
+        torch.autocast(torch.device(device).type, dtype=torch.bfloat16, enabled=bf16),
     ):
         fmap = model(x.to(device), features)[0].float().cpu().numpy()
     return np.ascontiguousarray(from_ras(fmap))

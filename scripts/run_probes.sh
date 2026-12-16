@@ -37,6 +37,11 @@ mkdir -p "$LOG_DIR"
 read -ra MODEL_LIST <<< "$MODELS"
 read -ra GPU_LIST <<< "$GPUS"
 
+if [[ " $MODELS " == *" fomo25"* ]]; then
+  # One download of the FOMO25 checkpoint before the parallel extractions (D47).
+  uv run python -c "from nnfoundation_bench.weights import get_release_model; get_release_model('fomo25')"
+fi
+
 echo "== Extract frozen features ($MODELS) in the background, logs in $LOG_DIR"
 PIDS=()
 for i in "${!MODEL_LIST[@]}"; do

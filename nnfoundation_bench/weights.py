@@ -3,6 +3,8 @@ encoders used slice-wise as baselines (D38, D40) and CT-FM (3D, D45); and checkp
 GitHub releases, pinned by sha256: FOMO25 (3D brain MRI, D47)."""
 
 import hashlib
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -130,9 +132,6 @@ def get_release_model(name: str) -> Path:
     it is deleted and ValueError is raised. Concurrent first uses (``run_probes.sh`` runs the
     FOMO25 models in parallel) each download and verify their own copy; the atomic renames
     put identical files in place."""
-    import os
-    import tempfile
-
     import requests
 
     model = RELEASE_MODELS[name]
@@ -141,8 +140,8 @@ def get_release_model(name: str) -> Path:
     if path.exists() and _sha256(path) == model.sha256:
         return path
     folder.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(dir=folder, prefix=f".partial.{model.filename}.")
-    tmp = Path(name)
+    fd, tmp_name = tempfile.mkstemp(dir=folder, prefix=f".partial.{model.filename}.")
+    tmp = Path(tmp_name)
     logger.info(f"Downloading {model.url}")
     try:
         with os.fdopen(fd, "wb") as f, requests.get(model.url, stream=True, timeout=60) as r:
