@@ -9,6 +9,10 @@
 # Settings (environment variables):
 #   MODELS="cnn vit"            frozen encoders; model i runs on the i-th entry of GPUS
 #                               (also dinov2[_3p], curia*, and CT-FM: "ctfm ctfm_native", D45)
+#                               FOMO25 (MR tasks only, D47; 8 models, 4 per GPU on "0 1"):
+#                               "fomo25 fomo25_native fomo25_shared fomo25_shared_native
+#                                fomo25_modality fomo25_modality_native fomo25_latent
+#                                fomo25_latent_native"
 #   GPUS="0 1"                  one GPU per model, extractions run in parallel
 #   RADIOMICS="original"        radiomics feature sets ("" skips radiomics, e.g. MRNet;
 #                               "original filtered" adds the dropped filtered set, D25)

@@ -72,6 +72,12 @@ datasets" matches the 8 test rows; RSNA Spine and MRNet were used only for devel
   HU (its own), PET SUV 0-20 and MR per-volume percentiles (out of domain, our
   assumption); `ctfm_native` uses its pre-training patch (central 72 x 128 x 128 mm, 3 mm
   slices by averaging blocks of 3 slices).
+- FOMO25 (3D brain MRI, D47), MR tasks only: the QC crop in MR units scaled as in its
+  pre-training (foreground = above the volume minimum, clip at the foreground 99th
+  percentile, min-max to [0, 1], background 0), fed as (x, y, z) RAS (our crops are (z, y, x)
+  LPS) and the map turned back to LPS. Four feature types: the bottleneck, `mu_shared`,
+  `mu_modality` and their concatenation. `_native` variants use the central 64³ (its
+  pre-training patch). Body MRI (LLD-MMRI, MRI organs) is out of domain.
 
 ## Open questions
 - **KiTS Liver / Pancreas labels are not defined in the paper.** For liver we

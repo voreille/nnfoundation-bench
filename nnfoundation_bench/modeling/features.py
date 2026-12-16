@@ -12,7 +12,8 @@ architecture as fine-tuning). glovita's head sees the mean of this feature map
 (``mean`` below); the other poolings are what we compare against it. The 2D baselines
 (``dinov2``, ``dinov2_3p``, D38) run slice by slice on the QC crops instead
 (``slice_features``) and are pooled and probed the same way, as is the 3D CT encoder
-CT-FM (``ctfm``, ``ctfm_native``, D45; ``ctfm.py``), also on the QC crops.
+CT-FM (``ctfm``, ``ctfm_native``, D45; ``ctfm.py``), also on the QC crops, and the
+brain-MRI encoder FOMO25 (``fomo25*``, D47; ``fomo25.py``), on MR tasks only.
 
 Organ tasks (D43) store whole scans: ``extract`` cuts each organ's 192^3 crop from the scan
 at extract time (``organ_crop``) and ``probe`` fits a multinomial logistic regression,
@@ -32,8 +33,9 @@ from tqdm import tqdm
 
 from nnfoundation_bench.config import CROP_SIZE, INTERIM_DATA_DIR, PROCESSED_DATA_DIR, RESULTS_DIR
 from nnfoundation_bench.datasets import get_task
-from nnfoundation_bench.modeling import ctfm
+from nnfoundation_bench.modeling import ctfm, fomo25
 from nnfoundation_bench.modeling.ctfm import CTFM_MODELS
+from nnfoundation_bench.modeling.fomo25 import FOMO25_MODELS
 from nnfoundation_bench.modeling.predict import (
     balanced_accuracy,
     binary_metrics,
@@ -56,8 +58,9 @@ from nnfoundation_bench.weights import MODELS, get_checkpoint
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
-# Frozen encoders: nnFoundation (3D), the slice-wise 2D baselines (D38) and CT-FM (D45).
-FEATURE_MODELS = (*MODELS, *SLICE_ENCODERS, *CTFM_MODELS)
+# Frozen encoders: nnFoundation (3D), the slice-wise 2D baselines (D38), CT-FM (D45) and
+# FOMO25 (MR only, D47).
+FEATURE_MODELS = (*MODELS, *SLICE_ENCODERS, *CTFM_MODELS, *FOMO25_MODELS)
 
 # ROI dilation for ``roi_margin_*`` poolings, in mm (= voxels at 1 mm).
 ROI_MARGIN_MM = 10.0
@@ -413,6 +416,10 @@ def extract(
 
     slice_encoder = SLICE_ENCODERS.get(model)
     ctfm_input = CTFM_MODELS.get(model)
+    fomo_input = FOMO25_MODELS.get(model)
+    roi_names, modality = get_task(task).roi_names, get_task(task).modality
+    if fomo_input and modality != "MR":
+        raise typer.Exit(f"{model}: FOMO25 is a brain-MRI encoder, {task} is {modality}, not MR")
     organ = is_organ_task(task)
     root = PROCESSED_DATA_DIR / task
     cases = sorted(json.loads((root / "labels.json").read_text()))
@@ -424,8 +431,8 @@ def extract(
     if not todo:
         return
 
-    roi_names, modality = get_task(task).roi_names, get_task(task).modality
     precision = "bf16 autocast"
+    info = {}
     if slice_encoder:
         from nnfoundation_bench.modeling import slice_features
 
@@ -435,13 +442,19 @@ def extract(
         encoder = ctfm.build_ctfm(device)
         checkpoint = ctfm.checkpoint()
         precision = "float32"
+    elif fomo_input:
+        encoder = fomo25.build_fomo25(device)
+        checkpoint = fomo25.checkpoint()
+        info = {"sha256": fomo25.checkpoint_sha256(), "features": fomo_input.features}
+        precision = "bf16 autocast" if torch.device(device).type == "cuda" else "float32"
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
-    if organ:  # 2D slice encoders and CT-FM: organ crops in physical units, cut in memory
-        samples = _organ_cases(root, todo, units=bool(slice_encoder or ctfm_input))
-    else:  # 2D slice encoders and CT-FM read the QC crops, not the z-scored images
-        samples = _crop_cases(root, todo, images=not (slice_encoder or ctfm_input))
+    units = bool(slice_encoder or ctfm_input or fomo_input)  # physical units, not z-scores
+    if organ:  # 2D slice encoders, CT-FM, FOMO25: organ crops in physical units, cut in memory
+        samples = _organ_cases(root, todo, units=units)
+    else:  # 2D slice encoders, CT-FM, FOMO25 read the QC crops, not the z-scored images
+        samples = _crop_cases(root, todo, images=not units)
     for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
         margin = None
         if slice_encoder:
@@ -458,6 +471,12 @@ def extract(
             margin = dilate(mask > 0, ROI_MARGIN_MM)[ctfm.view_box(mask.shape, ctfm_input)]
             volume, mask = ctfm.native_view(unit, mask, ctfm_input)
             fmap = ctfm.ctfm_feature_map(encoder, volume, device)
+        elif fomo_input:
+            crop = array if organ else _qc_crop(task, case, mask.shape)
+            unit = fomo25.to_unit(crop)  # on the whole crop, before the view (as CT-FM)
+            margin = dilate(mask > 0, ROI_MARGIN_MM)[fomo25.view_box(mask.shape, fomo_input.size)]
+            volume, mask = fomo25.native_view(unit, mask, fomo_input.size)
+            fmap = fomo25.fomo25_feature_map(encoder, volume, fomo_input.features, device)
         else:
             image = torch.from_numpy(array)[None]
             with torch.no_grad(), torch.autocast(torch.device(device).type, dtype=torch.bfloat16):
@@ -474,6 +493,7 @@ def extract(
             {
                 "model": model,
                 "checkpoint": checkpoint,
+                **info,
                 "feature_dim": int(fmap.shape[0]),
                 "grid": list(fmap.shape[1:]),
                 "poolings": keys,

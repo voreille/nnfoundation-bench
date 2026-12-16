@@ -83,6 +83,11 @@ code skips work that is already done.
   rows G1-G6): the QC crop windowed to [0, 1], at 192³ / 1 mm or as its native 24 x 128 x 128
   patch at 3 mm. Code in `modeling/ctfm.py`; probe-only; organ tasks use the physical-unit
   organ crops (D44).
+  `--model fomo25[_shared|_modality|_latent][_native]` is FOMO25, a brain-MRI U-Net encoder
+  (D47, rows H1-H24), MR tasks only: the bottleneck, `mu_shared`, `mu_modality` or their
+  concatenation, on the 192³ QC crop or its central 64³ (`_native`), fed as RAS. Code in
+  `modeling/fomo25.py`; weights from a GitHub release pinned by sha256
+  (`weights.RELEASE_MODELS`); probe-only.
 - **Organ tasks** (`totalseg_<ct|mri>_organs[_official]`, D43): multi-class, one sample per
   (scan, organ), `case_id = <scan>__<organ>`. `prepare` stores whole scans + label maps
   (`scans.csv`, `organs.csv`), `extract` crops per organ in memory, `probe` is multinomial

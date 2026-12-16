@@ -86,6 +86,12 @@ Next steps:
    crop links are missing there), then `MODELS="ctfm ctfm_native" RADIOMICS=""
    scripts/run_probes.sh stoic_covid`. Organ CT extraction is CPU-bound (GPUs near 0 %):
    a `--shard i/n` option for `extract` would cut the ~10 h if more organ runs come.
+18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): code done, unit-tested on
+   synthetic crops with a random-init network. On lxbelwahoo, smoke test first (real
+   weights, 3 BraTS and 3 LLD-MMRI cases: finite features, map shapes, time per case, GPU
+   memory, and that the brain lands as in a FOMO-60K axial view after `to_ras`), then for
+   each MR task (`brats_gbm_*`, `upenn_os_*`, `lld_mmri_malignant_*`, `totalseg_mri_organs`):
+   `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh <task>`.
 
 ## Backlog
 
@@ -229,6 +235,13 @@ runs stay in the per-task runs tables).
 | G2 | 3D CT foundation model | G1, mean over the ROI | `ctfm_frozen_roi_mean_<p>` | MRNet n/a | ready |
 | G3 | 3D CT foundation model | G1, mean over the ROI + 10 mm | `ctfm_frozen_roi_margin_mean_<p>` | MRNet n/a | ready |
 | G4-G6 | 3D CT foundation model, native input | G1-G3 on CT-FM's pre-training patch: central 72 x 128 x 128 mm of the crop at 3 x 1 x 1 mm (24 x 128 x 128), map (512, 2, 8, 8) (D45) | `ctfm_native_frozen_<pooling>_<p>` | as G1-G3 | ready |
+| H1 | 3D brain-MRI foundation model | FOMO25 (frozen U-Net encoder of a multi-modal VAE, pre-trained on ~60k brain MRIs), the 192³ crop in MR units scaled to [0, 1] (clip at the foreground 99th percentile), fed as RAS; bottleneck map (512, 12, 12, 12); whole crop (D47); one value per cell | `fomo25_frozen_mean_<p>` | MR tasks only | ready (host smoke test pending) |
+| H2 | 3D brain-MRI foundation model | H1, mean over the ROI | `fomo25_frozen_roi_mean_<p>` | MR tasks, MRNet n/a | ready (host smoke test pending) |
+| H3 | 3D brain-MRI foundation model | H1, mean over the ROI + 10 mm | `fomo25_frozen_roi_margin_mean_<p>` | MR tasks, MRNet n/a | ready (host smoke test pending) |
+| H4-H6 | 3D brain-MRI foundation model, native input | H1-H3 on FOMO25's pre-training patch, the central 64³ of the crop, map (512, 4, 4, 4) | `fomo25_native_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
+| H7-H12 | FOMO25 `mu_shared` | H1-H6 with the sequence-invariant code: all 5 stages pooled to the bottleneck grid, 1x1 conv 992 -> 256 | `fomo25_shared[_native]_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
+| H13-H18 | FOMO25 `mu_modality` | H1-H6 with the contrast code (256 channels), a control: should score below `mu_shared` | `fomo25_modality[_native]_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
+| H19-H24 | FOMO25 latent | H1-H6 with `[mu_shared, mu_modality]` (512 channels), the decoder's input | `fomo25_latent[_native]_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
 | S1 | Input size | Fixed 192³ at 1 mm (current preprocessing; same as F1-F3) | see F1-F3 | all | ready |
 | S2 | Input size | Native 1 mm, input size = FOV; ViT absolute position embedding interpolated (glovita default) |  | all | planned |
 | S3 | Input size | Same as S2, but the ViT absolute position embedding is cut out (FOV < 192) instead of interpolated, consistent with RoPE; CNN n/a |  | all | planned |
@@ -1395,6 +1408,12 @@ None yet.
   crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.
 
 ### 2026-12-16
+- FOMO25 (#10, D47): `modeling/fomo25.py` and `fomo25_net.py`, eight probe-only models (the
+  bottleneck, `mu_shared`, `mu_modality` and their concatenation, each on the 192³ crop and
+  its central 64³), rows H1-H24 in the design, Cox and multiclass grids. MR tasks only. The
+  encoder is vendored in torch (checked against upstream v1.0.1 `unet.py` /
+  `mmunetvae.py`); weights from the GitHub release, pinned by sha256. Waiting for the host
+  smoke test.
 - D46 host rerun (2026-12-11, lxbelwahoo) checked and tables regenerated from its results
   (only the `upenn_*` and `hecktor22_*` blocks; that clone's outputs are partial). Every
   survival run is Cox now: UPENN single-sequence C-indices equal the earlier `nnfb-cox`

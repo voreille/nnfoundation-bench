@@ -19,6 +19,7 @@ uv run nnfb-predict predict kits_liver --model cnn --fold 0
 uv run nnfb-features extract kits_liver --model cnn       # frozen encoder, pooled features
 uv run nnfb-features probe kits_liver --model cnn         # logistic-regression probe per pooling
 uv run nnfb-features extract stoic_severe --model ctfm    # other frozen encoders: dinov2, curia*, ctfm[_native]
+uv run nnfb-features extract brats_gbm_t1c --model fomo25_shared  # FOMO25, MR only: fomo25[_shared|_modality|_latent][_native]
 uv run nnfb-predict summarize kits_liver                  # mean/std test AUROC over folds
 uv run nnfb-radiomics extract kits_liver                  # pyradiomics baseline in the ROI
 uv run nnfb-radiomics probe kits_liver --corr-threshold 0.9  # or --classifier enet
@@ -78,6 +79,13 @@ encoders (DINOv2, Curia, Curia-2) and radiomics (R1) run on the same crop mapped
 HU / MR units in memory (D44). Fine-tuning, fusion and the covariate / centre / Cox
 references refuse them. Probes: `scripts/run_probes.sh totalseg_ct_organs`, or with
 `MODELS="dinov2 curia2"` for slice encoders (radiomics runs unless `RADIOMICS=""`).
+
+FOMO25 (D47), a brain-MRI foundation model, is a frozen encoder for MR tasks only, as eight
+models: four feature types (`fomo25` the bottleneck, `fomo25_shared` / `fomo25_modality` its
+sequence-invariant and contrast codes, `fomo25_latent` both) on the 192³ crop or, with
+`_native`, on its central 64³. Its checkpoint comes from a GitHub release, checked against a
+pinned sha256 on first use. On the host:
+`MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh brats_gbm_t1c`.
 
 Progress and results: [docs/progress.md](docs/progress.md). Design decisions:
 [docs/decisions.md](docs/decisions.md). See [references/nnfoundation_protocol.md](references/nnfoundation_protocol.md) for
