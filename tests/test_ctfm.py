@@ -704,7 +704,8 @@ EXISTING_FEATURE_MODELS = (
 def test_feature_models_append_ctfm_after_the_existing_models():
     models = features.FEATURE_MODELS
     assert tuple(models[: len(EXISTING_FEATURE_MODELS)]) == EXISTING_FEATURE_MODELS
-    assert tuple(models[len(EXISTING_FEATURE_MODELS) :]) == ("ctfm", "ctfm_native")
+    n = len(EXISTING_FEATURE_MODELS)
+    assert tuple(models[n : n + 2]) == ("ctfm", "ctfm_native")
 
 
 def test_ctfm_poolings_are_the_frozen_encoder_poolings():
@@ -836,11 +837,12 @@ def test_existing_design_rows_are_unchanged():
         design_ids,
     )
 
-    assert [k for k in DESIGN_RUNS if k not in G_RUNS] == EXISTING_DESIGN_ROWS
-    assert [k for k in COX_DESIGN_RUNS if k not in G_RUNS] == EXISTING_COX_ROWS
+    assert [k for k in DESIGN_RUNS if k not in G_RUNS and k[0] != "H"] == EXISTING_DESIGN_ROWS
+    assert [k for k in COX_DESIGN_RUNS if k not in G_RUNS and k[0] != "H"] == EXISTING_COX_ROWS
     # Organ tasks also show R1 and the 2D slice encoders' B and C rows since #6 (D44).
     bc_rows = [k for k in EXISTING_DESIGN_ROWS if k[0] in "BC"]
-    assert [k for k in MULTICLASS_DESIGNS if k not in G_RUNS] == ["F1", "F2", "F3", "R1", *bc_rows]
+    multiclass = [k for k in MULTICLASS_DESIGNS if k not in G_RUNS and k[0] != "H"]
+    assert multiclass == ["F1", "F2", "F3", "R1", *bc_rows]
     ids = design_ids()
     assert ids["cnn_frozen_mean_logreg"] == "F1" and ids["vit_frozen_roi_mean_logreg"] == "F2"
     assert ids["dinov2_3p_frozen_roi_margin_mean_logreg"] == "B6"
