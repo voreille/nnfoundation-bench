@@ -1018,7 +1018,11 @@ within 2 years), and the second kind of task in D33 (binary label plus time/even
   the foreground 99th percentile, then `(x - min) / (p99 - min)` with background 0.
   ASSUMPTION: the min-max runs from the volume minimum, not the foreground minimum; for our
   crops (padding = volume minimum or 0) the two differ by at most the foreground's lowest
-  intensity. The (z, y, x) LPS crop is fed as (x, y, z) RAS (transpose, flip x and y), and
+  intensity. "Above the minimum" allows 1e-5 of the intensity range: organ crops mapped back
+  from z-scores (`organ_crop_units`) bring the in-scan background back a float32 round-off
+  away from the exact pad value, which would otherwise count the padding as foreground and
+  shift the 99th percentile (~9% on a synthetic scan). NaN voxels count as background.
+  The (z, y, x) LPS crop is fed as (x, y, z) RAS (transpose, flip x and y), and
   the map comes back to (z, y, x) LPS, so poolings use our masks unchanged. No resampling
   (crops are 1 mm), no skull-stripping (BraTS and UPENN crops are skull-stripped already).
   - 192³ crop: map (C, 12, 12, 12).
@@ -1028,7 +1032,8 @@ within 2 years), and the second kind of task in D33 (binary label plus time/even
     a glioma; larger ROIs are cut, which is part of the comparison.
 - **Weights:** a GitHub release asset has no revision pinning, so `weights.RELEASE_MODELS`
   pins the file by sha256 (`15263929…`, the release API's digest). `get_release_model`
-  downloads to a temporary file and renames it only once the checksum matches (a mismatch
+  downloads to a temporary file of its own (the 8 models may start in parallel) and renames
+  it only once the checksum matches (a mismatch
   deletes it and raises; a local copy with the wrong checksum is downloaded again). The
   Lightning checkpoint (227 MB, mostly optimiser state) is read with
   `torch.load(weights_only=True)`; the 40 encoder and 4 `mu` head tensors load strictly,

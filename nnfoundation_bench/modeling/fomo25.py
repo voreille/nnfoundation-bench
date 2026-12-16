@@ -46,6 +46,8 @@ FOMO25_MODELS = {
     for suffix, size in (("", PROTOCOL_SIZE), ("_native", NATIVE_SIZE))
 }
 FOREGROUND_PERCENTILE = 99.0
+# Fraction of the intensity range above the minimum still counted as background (D47).
+BACKGROUND_TOLERANCE = 1e-5
 CHECKPOINT_TAG = "v1.0.1"
 
 
@@ -60,10 +62,17 @@ def checkpoint_sha256() -> str:
 def to_unit(volume: np.ndarray) -> np.ndarray:
     """FOMO25's pre-training intensities (float32, [0, 1]): foreground = voxels above the
     volume minimum, clipped at the foreground 99th percentile, min-max scaled from the volume
-    minimum (D47), background 0. A constant volume gives zeros."""
+    minimum (D47), background (and NaN) 0. A constant volume gives zeros.
+
+    "Above the minimum" allows ``BACKGROUND_TOLERANCE`` of the intensity range: organ crops
+    mapped back from z-scores (``organ_crop_units``) bring the scan's background back a
+    float32 rounding error away from the exact pad value."""
     v = np.asarray(volume, np.float32)
-    lo = v.min()
-    foreground = v > lo
+    finite = np.isfinite(v)
+    if not finite.any():
+        return np.zeros(v.shape, np.float32)
+    lo, top = v[finite].min(), v[finite].max()
+    foreground = finite & (v > lo + BACKGROUND_TOLERANCE * (top - lo))
     if not foreground.any():
         return np.zeros(v.shape, np.float32)
     hi = np.float32(np.percentile(v[foreground], FOREGROUND_PERCENTILE))

@@ -124,9 +124,15 @@ def _sha256(path: Path) -> str:
 
 
 def get_release_model(name: str) -> Path:
-    """Local path of the ``name`` release checkpoint (``models/pretrained/<name>/``), downloading it on first use (or when the
-    local copy has the wrong checksum). The download goes to a temporary file that is renamed
-    only once its sha256 matches; on a mismatch it is deleted and ValueError is raised."""
+    """Local path of the ``name`` release checkpoint (``models/pretrained/<name>/``),
+    downloading it on first use (or when the local copy has the wrong checksum). The download
+    goes to a temporary file of its own, renamed only once its sha256 matches; on a mismatch
+    it is deleted and ValueError is raised. Concurrent first uses (``run_probes.sh`` runs the
+    FOMO25 models in parallel) each download and verify their own copy; the atomic renames
+    put identical files in place."""
+    import os
+    import tempfile
+
     import requests
 
     model = RELEASE_MODELS[name]
@@ -135,19 +141,17 @@ def get_release_model(name: str) -> Path:
     if path.exists() and _sha256(path) == model.sha256:
         return path
     folder.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".partial.{model.filename}")
+    fd, name = tempfile.mkstemp(dir=folder, prefix=f".partial.{model.filename}.")
+    tmp = Path(name)
     logger.info(f"Downloading {model.url}")
     try:
-        with requests.get(model.url, stream=True, timeout=60) as response:
-            response.raise_for_status()
-            with tmp.open("wb") as f:
-                for chunk in response.iter_content(chunk_size=1 << 20):
-                    f.write(chunk)
+        with os.fdopen(fd, "wb") as f, requests.get(model.url, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            for chunk in r.iter_content(chunk_size=1 << 20):
+                f.write(chunk)
         if (digest := _sha256(tmp)) != model.sha256:
             raise ValueError(f"{model.filename}: sha256 {digest} != pinned {model.sha256}")
-        tmp.replace(path)
+        os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
-        if not any(folder.iterdir()):
-            folder.rmdir()
     return path
