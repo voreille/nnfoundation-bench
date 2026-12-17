@@ -994,3 +994,67 @@ within 2 years), and the second kind of task in D33 (binary label plus time/even
   `cox_probe.fit_cox`) are still both in use (probes vs `nnfb-cox` combine and stacking).
   Old `_logreg` AUROC results of these tasks stay on disk but leave the docs. UPENN's
   C-index has no censoring (D31's open point still applies).
+
+## D47. FOMO25: a brain-MRI foundation model as a frozen encoder, four feature types (active, 2026-12-16)
+- **Choice:** eight probe-only models from FOMO25 (team FOMO2JOMO, Gordaliza, Banus et al.,
+  arXiv:2601.13166; `jbanusco/fomo25` release v1.0.1), a multi-modal U-Net VAE pre-trained
+  on FOMO-60K (~60k skull-stripped brain MRI scans, masked and cross-sequence
+  reconstruction, 64³ patches, bf16-mixed). Code `modeling/fomo25.py` (specs, inputs) and
+  `modeling/fomo25_net.py` (network). Four feature types x two inputs, rows H1-H24, one
+  value per cell:
+  - `fomo25` / `_native` (H1-H6): the encoder's last stage, 512 channels at stride 16, the
+    analogue of the other 3D models.
+  - `fomo25_shared` / `_native` (H7-H12): `mu_shared`, 256 channels, the code pre-training
+    pulls together across two sequences of a session (anatomy, pathology).
+  - `fomo25_modality` / `_native` (H13-H18): `mu_modality`, 256 channels, the contrast code.
+    A control: on a single-sequence task it should carry little.
+  - `fomo25_latent` / `_native` (H19-H24): `[mu_shared, mu_modality]`, 512 channels, what
+    the decoder rebuilds each sequence from.
+  - The `mu` heads as upstream (`mmunetvae.py`): the 5 stage outputs average-pooled to the
+    bottleneck grid, concatenated in stage order (992 channels), 1x1 conv to 256. Means,
+    never sampled. The grid is the bottleneck's, so the poolings are the same as F1-F3.
+- **Inputs:** the QC crop in MR units (organ tasks: the physical-unit organ crop, D44),
+  scaled as in pre-training (yucca): foreground = voxels above the volume minimum, clipped at
+  the foreground 99th percentile, then `(x - min) / (p99 - min)` with background 0.
+  ASSUMPTION: the min-max runs from the volume minimum, not the foreground minimum; for our
+  crops (padding = volume minimum or 0) the two differ by at most the foreground's lowest
+  intensity. "Above the minimum" allows 1e-5 of the intensity range: organ crops mapped back
+  from z-scores (`organ_crop_units`) bring the in-scan background back a float32 round-off
+  away from the exact pad value, which would otherwise count the padding as foreground and
+  shift the 99th percentile (~9% on a synthetic scan). NaN voxels count as background.
+  The (z, y, x) LPS crop is fed as (x, y, z) RAS (transpose, flip x and y), and
+  the map comes back to (z, y, x) LPS, so poolings use our masks unchanged. No resampling
+  (crops are 1 mm), no skull-stripping (BraTS and UPENN crops are skull-stripped already).
+  - 192³ crop: map (C, 12, 12, 12).
+  - `_native`: the central 64³ (the pre-training patch), normalised on the whole crop first,
+    map (C, 4, 4, 4). ROI poolings use the mask of the same 64³; the ROI + 10 mm is dilated on
+    the whole crop, then cut (as `ctfm_native`, D45). ASSUMPTION: 64 mm still covers most of
+    a glioma; larger ROIs are cut, which is part of the comparison.
+- **Weights:** a GitHub release asset has no revision pinning, so `weights.RELEASE_MODELS`
+  pins the file by sha256 (`15263929…`, the release API's digest). `get_release_model`
+  downloads to a temporary file of its own (the 8 models may start in parallel) and renames
+  it only once the checksum matches (a mismatch
+  deletes it and raises; a local copy with the wrong checksum is downloaded again). The
+  Lightning checkpoint (227 MB, mostly optimiser state) is read with
+  `torch.load(weights_only=True)`; the 40 encoder and 4 `mu` head tensors load strictly,
+  the decoder and log-variance heads are ignored. bf16 autocast on CUDA, float32 on CPU.
+  The authors cleared the use of the model for this benchmark (the repo has no LICENSE
+  file; its `pyproject.toml` says MIT).
+- **MR tasks only:** `extract` refuses CT and PET tasks (the encoder only saw MRI) before
+  writing anything. Brain tasks (BraTS, UPENN) are in domain; LLD-MMRI and the MRI organ
+  task test it out of domain.
+- **Why:** the first MRI-specific encoder in the benchmark: does an in-domain MRI model beat
+  the nnFoundation ViT on brain MRI? The bottleneck is the like-for-like comparison; the
+  latent codes are what pre-training actually shaped (the raw bottleneck has no loss of its
+  own), and `mu_*` carry 1-8 mm information from the earlier stages. `mu_modality` tests
+  whether the disentanglement happened. The native view tests the field of view:
+  InstanceNorm has no running statistics, so a 192³ crop with much background is a
+  different statistic from pre-training.
+- **Rejected:** the upstream package as a dependency (`fomo-code`: yucca, nnunetv2,
+  lightning, wandb, `numpy<2`); one pass writing all four feature types (would need a
+  multi-output extract loop; a pass is 0.1-0.3 s); the decoder, the log-variances and the
+  raw 992-channel concatenation; tiling over the 192³ crop; fine-tuning (glovita cannot
+  load it); CT and PET tasks.
+- **Open:** the host smoke test (real weights on 3 BraTS and 3 LLD-MMRI cases: finite
+  features, shapes, time, GPU memory, and that the brain lands as in a FOMO-60K axial view
+  after `to_ras`); 16 mm cells are coarse for small ROIs (tiling is a follow-up).

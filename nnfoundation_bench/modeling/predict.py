@@ -260,7 +260,7 @@ def slice_rows(
     prefix: str, models: tuple[str, ...], kind: str | None = None, first: int = 1
 ) -> dict:
     """Rows ``<prefix><first>``... for model-independent frozen encoders (2D slice encoders,
-    CT-FM): whole crop, ROI and ROI + 10 mm means per model (as F1-F3), in the order of
+    CT-FM, FOMO25): whole crop, ROI and ROI + 10 mm means per model (as F1-F3), in the order of
     ``models``. ``kind`` fixes the probe kind."""
     return {
         f"{prefix}{first - 1 + i + 3 * k}": (
@@ -277,6 +277,12 @@ CURIA_MODELS = ("curia", "curia_3p", "curia2", "curia2_3p")
 CURIA_512_MODELS = ("curia_512", "curia2_512")
 # CT-FM, 3D CT encoder (D45): 192^3 crop (G1-G3), its native 3 mm patch (G4-G6).
 CTFM_ROW_MODELS = ("ctfm", "ctfm_native")
+# FOMO25, brain-MRI encoder (D47): bottleneck (H1-H6), mu_shared (H7-H12), mu_modality
+# (H13-H18), [mu_shared, mu_modality] (H19-H24); each on the 192^3 crop, then the central 64^3.
+FOMO25_ROW_MODELS = (
+    "fomo25", "fomo25_native", "fomo25_shared", "fomo25_shared_native",
+    "fomo25_modality", "fomo25_modality_native", "fomo25_latent", "fomo25_latent_native",
+)  # fmt: skip
 
 # Design-benchmark rows (docs/progress.md) -> run name, given the pretrained model ``m``
 # and the probe kind ``p`` (``logreg``, or ``cox`` on survival tasks).
@@ -303,6 +309,7 @@ DESIGN_RUNS = {
     **slice_rows("C", CURIA_MODELS),
     **slice_rows("C", CURIA_512_MODELS, first=13),
     **slice_rows("G", CTFM_ROW_MODELS),
+    **slice_rows("H", FOMO25_ROW_MODELS),
     # Late fusion of per-modality ROI-mean embeddings (D14, D30), on a fused task
     # (``nnfb-features fuse``): concatenation, mean, score stacking on val.
     "M2": lambda m, p: f"{m}_fused_concat_roi_mean_{p}",
@@ -471,6 +478,7 @@ COX_DESIGN_RUNS = {
     **slice_rows("C", CURIA_MODELS, "cox"),
     **slice_rows("C", CURIA_512_MODELS, "cox", first=13),
     **slice_rows("G", CTFM_ROW_MODELS, "cox"),
+    **slice_rows("H", FOMO25_ROW_MODELS, "cox"),
     "ref-age": lambda p: "covariates_age_cox",
     "ref-age+hpv": lambda p: "covariates_age_hpv_cox",
     "ref-site": lambda p: "covariates_group_cox",
@@ -589,10 +597,10 @@ def runs_table(
 
 
 # Organ tasks (D43): F1-F3 probes, radiomics (R1), the 2D slice encoders (B, C rows; D44) and
-# CT-FM (G rows, D45), three metrics per task
+# CT-FM (G rows, D45) and FOMO25 (H rows, D47), three metrics per task
 # (``<!-- generated: multiclass -->``).
 MULTICLASS_DESIGNS = {
-    k: run for k, run in DESIGN_RUNS.items() if k in ("F1", "F2", "F3", "R1") or k[0] in "BCG"
+    k: run for k, run in DESIGN_RUNS.items() if k in ("F1", "F2", "F3", "R1") or k[0] in "BCGH"
 }
 MULTICLASS_METRICS = {
     "balanced_accuracy": "balanced accuracy",

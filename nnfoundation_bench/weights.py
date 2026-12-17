@@ -1,6 +1,10 @@
 """Pretrained checkpoints (Hugging Face, pinned revisions): nnFoundation (3D), the 2D
-encoders used slice-wise as baselines (D38, D40) and CT-FM (3D, D45)."""
+encoders used slice-wise as baselines (D38, D40) and CT-FM (3D, D45); and checkpoints from
+GitHub releases, pinned by sha256: FOMO25 (3D brain MRI, D47)."""
 
+import hashlib
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,3 +93,64 @@ def get_hub_model(name: str) -> Path:
             allow_patterns=["*.json", "model.safetensors", "LICENSE"],
         )
     return model.path
+
+
+@dataclass(frozen=True)
+class ReleaseModel:
+    """A checkpoint file from a GitHub release. Releases have no revision pinning, so the file
+    is pinned by its sha256."""
+
+    url: str
+    sha256: str
+    filename: str
+
+
+RELEASE_MODELS = {
+    # FOMO25 brain-MRI encoder (team FOMO2JOMO, arXiv:2601.13166; D47). Lightning checkpoint,
+    # 227 MB, mostly optimiser state; only the encoder and the mu heads are loaded.
+    "fomo25": ReleaseModel(
+        "https://github.com/jbanusco/fomo25/releases/download/v1.0.1/"
+        "fomo25_mmunetvae_pretrained.ckpt",
+        "1526392907a4983f2ee4100f667f8998cee5cff940440a5051c66ba8959bfd39",
+        "fomo25_mmunetvae_pretrained.ckpt",
+    ),
+}
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def get_release_model(name: str) -> Path:
+    """Local path of the ``name`` release checkpoint (``models/pretrained/<name>/``),
+    downloading it on first use (or when the local copy has the wrong checksum). The download
+    goes to a temporary file of its own, renamed only once its sha256 matches; on a mismatch
+    it is deleted and ValueError is raised. Concurrent first uses (``run_probes.sh`` runs the
+    FOMO25 models in parallel) each download and verify their own copy; the atomic renames
+    put identical files in place."""
+    import requests
+
+    model = RELEASE_MODELS[name]
+    folder = PRETRAINED_DIR / name
+    path = folder / model.filename
+    if path.exists() and _sha256(path) == model.sha256:
+        return path
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=folder, prefix=f".partial.{model.filename}.")
+    tmp = Path(tmp_name)
+    logger.info(f"Downloading {model.url}")
+    try:
+        with os.fdopen(fd, "wb") as f, requests.get(model.url, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            for chunk in r.iter_content(chunk_size=1 << 20):
+                f.write(chunk)
+        if (digest := _sha256(tmp)) != model.sha256:
+            raise ValueError(f"{model.filename}: sha256 {digest} != pinned {model.sha256}")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return path
