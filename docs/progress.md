@@ -86,9 +86,11 @@ Next steps:
    crop links are missing there), then `MODELS="ctfm ctfm_native" RADIOMICS=""
    scripts/run_probes.sh stoic_covid`. Organ CT extraction is CPU-bound (GPUs near 0 %):
    a `--shard i/n` option for `extract` would cut the ~10 h if more organ runs come.
-18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): merged (#11), host smoke test
-   passed 2026-12-17 (log). On lxbelwahoo, for each MR task (`brats_gbm_*`, `upenn_os_*`, `lld_mmri_malignant_*`, `totalseg_mri_organs`):
-   `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh <task>`.
+18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): the 16 MR tasks are done
+   (2026-12-17, log; BraTS and UPENN blocks regenerated). Left: the MRI organ task, on
+   lxbelwahoo `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh totalseg_mri_organs`,
+   then the same for `totalseg_mri_organs_official`. The LLD-MMRI block still lacks the G and H
+   rows: it needs a workspace that holds both the F rows and lxbelwahoo's G/H results.
 
 ## Backlog
 
@@ -232,13 +234,13 @@ runs stay in the per-task runs tables).
 | G2 | 3D CT foundation model | G1, mean over the ROI | `ctfm_frozen_roi_mean_<p>` | MRNet n/a | ready |
 | G3 | 3D CT foundation model | G1, mean over the ROI + 10 mm | `ctfm_frozen_roi_margin_mean_<p>` | MRNet n/a | ready |
 | G4-G6 | 3D CT foundation model, native input | G1-G3 on CT-FM's pre-training patch: central 72 x 128 x 128 mm of the crop at 3 x 1 x 1 mm (24 x 128 x 128), map (512, 2, 8, 8) (D45) | `ctfm_native_frozen_<pooling>_<p>` | as G1-G3 | ready |
-| H1 | 3D brain-MRI foundation model | FOMO25 (frozen U-Net encoder of a multi-modal VAE, pre-trained on ~60k brain MRIs), the 192³ crop in MR units scaled to [0, 1] (clip at the foreground 99th percentile), fed as RAS; bottleneck map (512, 12, 12, 12); whole crop (D47); one value per cell | `fomo25_frozen_mean_<p>` | MR tasks only | ready (host smoke test pending) |
-| H2 | 3D brain-MRI foundation model | H1, mean over the ROI | `fomo25_frozen_roi_mean_<p>` | MR tasks, MRNet n/a | ready (host smoke test pending) |
-| H3 | 3D brain-MRI foundation model | H1, mean over the ROI + 10 mm | `fomo25_frozen_roi_margin_mean_<p>` | MR tasks, MRNet n/a | ready (host smoke test pending) |
-| H4-H6 | 3D brain-MRI foundation model, native input | H1-H3 on FOMO25's pre-training patch, the central 64³ of the crop, map (512, 4, 4, 4) | `fomo25_native_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
-| H7-H12 | FOMO25 `mu_shared` | H1-H6 with the sequence-invariant code: all 5 stages pooled to the bottleneck grid, 1x1 conv 992 -> 256 | `fomo25_shared[_native]_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
-| H13-H18 | FOMO25 `mu_modality` | H1-H6 with the contrast code (256 channels), a control: should score below `mu_shared` | `fomo25_modality[_native]_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
-| H19-H24 | FOMO25 latent | H1-H6 with `[mu_shared, mu_modality]` (512 channels), the decoder's input | `fomo25_latent[_native]_frozen_<pooling>_<p>` | as H1-H3 | ready (host smoke test pending) |
+| H1 | 3D brain-MRI foundation model | FOMO25 (frozen U-Net encoder of a multi-modal VAE, pre-trained on ~60k brain MRIs), the 192³ crop in MR units scaled to [0, 1] (clip at the foreground 99th percentile), fed as RAS; bottleneck map (512, 12, 12, 12); whole crop (D47); one value per cell | `fomo25_frozen_mean_<p>` | MR tasks only | done (MR tasks; organ task pending) |
+| H2 | 3D brain-MRI foundation model | H1, mean over the ROI | `fomo25_frozen_roi_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks; organ task pending) |
+| H3 | 3D brain-MRI foundation model | H1, mean over the ROI + 10 mm | `fomo25_frozen_roi_margin_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks; organ task pending) |
+| H4-H6 | 3D brain-MRI foundation model, native input | H1-H3 on FOMO25's pre-training patch, the central 64³ of the crop, map (512, 4, 4, 4) | `fomo25_native_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| H7-H12 | FOMO25 `mu_shared` | H1-H6 with the sequence-invariant code: all 5 stages pooled to the bottleneck grid, 1x1 conv 992 -> 256 | `fomo25_shared[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| H13-H18 | FOMO25 `mu_modality` | H1-H6 with the contrast code (256 channels), a control: should score below `mu_shared` | `fomo25_modality[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| H19-H24 | FOMO25 latent | H1-H6 with `[mu_shared, mu_modality]` (512 channels), the decoder's input | `fomo25_latent[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
 | S1 | Input size | Fixed 192³ at 1 mm (current preprocessing; same as F1-F3) | see F1-F3 | all | ready |
 | S2 | Input size | Native 1 mm, input size = FOV; ViT absolute position embedding interpolated (glovita default) |  | all | planned |
 | S3 | Input size | Same as S2, but the ViT absolute position embedding is cut out (FOV < 192) instead of interpolated, consistent with RoPE; CNN n/a |  | all | planned |
@@ -310,6 +312,11 @@ LLD-MMRI, one column per MR phase (task `lld_mmri_malignant_<phase>`):
 | ref | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 <!-- end generated -->
 
+The CT-FM (G) and FOMO25 (H) results for LLD-MMRI live on lxbelwahoo, which lacks the F rows,
+so this block is not regenerated yet (next step 18). From them: FOMO25 0.51-0.73 (best
+`fomo25_latent` ROI mean on T2, 0.729 ± 0.024), CT-FM 0.57-0.71, both below ViT F2 on every
+phase (log, 2026-12-17).
+
 BraTS 2024 glioma, one column per MR sequence (task `brats_gbm_<seq>`), GBM vs
 astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 
@@ -322,6 +329,36 @@ astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 | T1 | - / - | - / - | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - | - / - | - / - |
 | R1 | - | 0.778 ± 0.046 | 0.756 ± 0.018 | 0.756 ± 0.020 | 0.759 ± 0.018 |
+| G1 | - | 0.824 ± 0.022 | 0.826 ± 0.016 | 0.813 ± 0.021 | 0.800 ± 0.018 |
+| G2 | - | 0.767 ± 0.021 | 0.730 ± 0.034 | 0.756 ± 0.029 | 0.700 ± 0.021 |
+| G3 | - | 0.770 ± 0.023 | 0.748 ± 0.017 | 0.773 ± 0.028 | 0.734 ± 0.019 |
+| G4 | - | 0.746 ± 0.025 | 0.729 ± 0.026 | 0.750 ± 0.030 | 0.729 ± 0.020 |
+| G5 | - | 0.742 ± 0.039 | 0.714 ± 0.013 | 0.711 ± 0.022 | 0.709 ± 0.032 |
+| G6 | - | 0.745 ± 0.029 | 0.738 ± 0.024 | 0.716 ± 0.031 | 0.725 ± 0.033 |
+| H1 | - | 0.725 ± 0.035 | 0.760 ± 0.018 | 0.757 ± 0.024 | 0.713 ± 0.014 |
+| H2 | - | 0.778 ± 0.035 | 0.731 ± 0.025 | 0.776 ± 0.014 | 0.729 ± 0.022 |
+| H3 | - | 0.792 ± 0.025 | 0.752 ± 0.044 | 0.781 ± 0.017 | 0.734 ± 0.044 |
+| H4 | - | 0.642 ± 0.023 | 0.616 ± 0.026 | 0.625 ± 0.041 | 0.631 ± 0.024 |
+| H5 | - | 0.651 ± 0.038 | 0.618 ± 0.009 | 0.669 ± 0.006 | 0.600 ± 0.016 |
+| H6 | - | 0.712 ± 0.012 | 0.673 ± 0.029 | 0.695 ± 0.028 | 0.650 ± 0.049 |
+| H7 | - | 0.804 ± 0.019 | 0.806 ± 0.013 | 0.800 ± 0.013 | 0.804 ± 0.028 |
+| H8 | - | 0.806 ± 0.028 | 0.763 ± 0.025 | 0.801 ± 0.022 | 0.744 ± 0.049 |
+| H9 | - | 0.809 ± 0.015 | 0.800 ± 0.014 | 0.793 ± 0.035 | 0.780 ± 0.039 |
+| H10 | - | 0.743 ± 0.028 | 0.700 ± 0.019 | 0.698 ± 0.015 | 0.632 ± 0.026 |
+| H11 | - | 0.728 ± 0.013 | 0.654 ± 0.022 | 0.686 ± 0.012 | 0.693 ± 0.029 |
+| H12 | - | 0.741 ± 0.025 | 0.680 ± 0.023 | 0.680 ± 0.014 | 0.699 ± 0.018 |
+| H13 | - | 0.775 ± 0.023 | 0.793 ± 0.015 | 0.814 ± 0.033 | 0.774 ± 0.016 |
+| H14 | - | 0.801 ± 0.017 | 0.816 ± 0.010 | 0.793 ± 0.024 | 0.729 ± 0.035 |
+| H15 | - | 0.819 ± 0.009 | 0.811 ± 0.032 | 0.808 ± 0.021 | 0.783 ± 0.027 |
+| H16 | - | 0.777 ± 0.010 | 0.751 ± 0.010 | 0.685 ± 0.034 | 0.676 ± 0.017 |
+| H17 | - | 0.758 ± 0.029 | 0.669 ± 0.027 | 0.723 ± 0.013 | 0.671 ± 0.013 |
+| H18 | - | 0.756 ± 0.027 | 0.707 ± 0.015 | 0.691 ± 0.016 | 0.683 ± 0.027 |
+| H19 | - | 0.795 ± 0.010 | 0.808 ± 0.018 | 0.813 ± 0.030 | 0.798 ± 0.019 |
+| H20 | - | 0.820 ± 0.018 | 0.789 ± 0.031 | 0.804 ± 0.017 | 0.753 ± 0.037 |
+| H21 | - | 0.817 ± 0.012 | 0.806 ± 0.030 | 0.805 ± 0.033 | 0.792 ± 0.027 |
+| H22 | - | 0.756 ± 0.013 | 0.734 ± 0.008 | 0.700 ± 0.025 | 0.646 ± 0.013 |
+| H23 | - | 0.734 ± 0.022 | 0.664 ± 0.025 | 0.704 ± 0.007 | 0.673 ± 0.032 |
+| H24 | - | 0.750 ± 0.030 | 0.695 ± 0.027 | 0.672 ± 0.028 | 0.690 ± 0.020 |
 | M2 | 0.749 ± 0.007 / 0.864 ± 0.013 | - / - | - / - | - / - | - / - |
 | M3 | 0.710 ± 0.044 / 0.851 ± 0.011 | - / - | - / - | - / - | - / - |
 | M4 | 0.747 ± 0.027 / 0.854 ± 0.013 | - / - | - / - | - / - | - / - |
@@ -339,6 +376,36 @@ astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 | T1 | - / - | - / - | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - | - / - | - / - |
 | R1 | - | 0.751 ± 0.048 | 0.698 ± 0.015 | 0.714 ± 0.036 | 0.716 ± 0.031 |
+| G1 | - | 0.766 ± 0.024 | 0.767 ± 0.019 | 0.773 ± 0.029 | 0.759 ± 0.019 |
+| G2 | - | 0.740 ± 0.018 | 0.709 ± 0.044 | 0.739 ± 0.027 | 0.695 ± 0.047 |
+| G3 | - | 0.734 ± 0.015 | 0.712 ± 0.022 | 0.758 ± 0.025 | 0.731 ± 0.035 |
+| G4 | - | 0.718 ± 0.038 | 0.706 ± 0.030 | 0.721 ± 0.019 | 0.721 ± 0.016 |
+| G5 | - | 0.734 ± 0.046 | 0.719 ± 0.023 | 0.703 ± 0.033 | 0.710 ± 0.031 |
+| G6 | - | 0.728 ± 0.037 | 0.746 ± 0.026 | 0.702 ± 0.032 | 0.719 ± 0.030 |
+| H1 | - | 0.709 ± 0.041 | 0.738 ± 0.016 | 0.745 ± 0.019 | 0.696 ± 0.027 |
+| H2 | - | 0.755 ± 0.042 | 0.726 ± 0.024 | 0.748 ± 0.014 | 0.710 ± 0.017 |
+| H3 | - | 0.766 ± 0.027 | 0.733 ± 0.050 | 0.762 ± 0.024 | 0.719 ± 0.027 |
+| H4 | - | 0.610 ± 0.022 | 0.608 ± 0.040 | 0.590 ± 0.037 | 0.616 ± 0.024 |
+| H5 | - | 0.656 ± 0.035 | 0.625 ± 0.007 | 0.645 ± 0.010 | 0.589 ± 0.022 |
+| H6 | - | 0.719 ± 0.009 | 0.680 ± 0.018 | 0.670 ± 0.035 | 0.643 ± 0.053 |
+| H7 | - | 0.772 ± 0.031 | 0.760 ± 0.014 | 0.753 ± 0.015 | 0.777 ± 0.034 |
+| H8 | - | 0.777 ± 0.026 | 0.751 ± 0.019 | 0.773 ± 0.026 | 0.731 ± 0.046 |
+| H9 | - | 0.770 ± 0.013 | 0.773 ± 0.013 | 0.753 ± 0.034 | 0.760 ± 0.040 |
+| H10 | - | 0.730 ± 0.029 | 0.663 ± 0.033 | 0.674 ± 0.027 | 0.625 ± 0.026 |
+| H11 | - | 0.720 ± 0.013 | 0.650 ± 0.012 | 0.672 ± 0.022 | 0.696 ± 0.016 |
+| H12 | - | 0.738 ± 0.031 | 0.674 ± 0.025 | 0.669 ± 0.030 | 0.704 ± 0.022 |
+| H13 | - | 0.739 ± 0.023 | 0.755 ± 0.016 | 0.770 ± 0.039 | 0.748 ± 0.019 |
+| H14 | - | 0.777 ± 0.017 | 0.790 ± 0.014 | 0.762 ± 0.030 | 0.711 ± 0.034 |
+| H15 | - | 0.788 ± 0.018 | 0.782 ± 0.032 | 0.772 ± 0.025 | 0.760 ± 0.025 |
+| H16 | - | 0.761 ± 0.019 | 0.722 ± 0.018 | 0.669 ± 0.027 | 0.677 ± 0.026 |
+| H17 | - | 0.750 ± 0.028 | 0.655 ± 0.031 | 0.690 ± 0.011 | 0.661 ± 0.010 |
+| H18 | - | 0.753 ± 0.025 | 0.693 ± 0.023 | 0.663 ± 0.029 | 0.687 ± 0.029 |
+| H19 | - | 0.758 ± 0.014 | 0.763 ± 0.023 | 0.767 ± 0.031 | 0.773 ± 0.028 |
+| H20 | - | 0.794 ± 0.021 | 0.767 ± 0.031 | 0.769 ± 0.025 | 0.737 ± 0.041 |
+| H21 | - | 0.783 ± 0.015 | 0.775 ± 0.026 | 0.766 ± 0.036 | 0.769 ± 0.025 |
+| H22 | - | 0.739 ± 0.022 | 0.700 ± 0.025 | 0.681 ± 0.029 | 0.641 ± 0.021 |
+| H23 | - | 0.726 ± 0.024 | 0.647 ± 0.031 | 0.670 ± 0.013 | 0.674 ± 0.029 |
+| H24 | - | 0.748 ± 0.035 | 0.683 ± 0.019 | 0.654 ± 0.029 | 0.698 ± 0.026 |
 | M2 | 0.724 ± 0.005 / 0.844 ± 0.016 | - / - | - / - | - / - | - / - |
 | M3 | 0.696 ± 0.043 / 0.831 ± 0.014 | - / - | - / - | - / - | - / - |
 | M4 | 0.725 ± 0.025 / 0.837 ± 0.015 | - / - | - / - | - / - | - / - |
@@ -622,6 +689,30 @@ Results, 2026-11-19 (1-year AUROC, before D46; the AUROC tables are gone):
 | G4 | 0.556 ± 0.025 | - | 0.554 ± 0.017 | 0.525 ± 0.021 | 0.540 ± 0.022 |
 | G5 | 0.543 ± 0.025 | - | 0.555 ± 0.028 | 0.536 ± 0.034 | 0.541 ± 0.025 |
 | G6 | 0.546 ± 0.023 | - | 0.561 ± 0.024 | 0.538 ± 0.039 | 0.548 ± 0.018 |
+| H1 | 0.537 ± 0.030 | - | 0.534 ± 0.015 | 0.562 ± 0.023 | 0.551 ± 0.032 |
+| H2 | 0.540 ± 0.017 | - | 0.549 ± 0.041 | 0.548 ± 0.042 | 0.560 ± 0.035 |
+| H3 | 0.537 ± 0.033 | - | 0.535 ± 0.026 | 0.570 ± 0.011 | 0.561 ± 0.011 |
+| H4 | 0.509 ± 0.012 | - | 0.506 ± 0.025 | 0.490 ± 0.027 | 0.541 ± 0.011 |
+| H5 | 0.496 ± 0.012 | - | 0.504 ± 0.027 | 0.500 ± 0.014 | 0.528 ± 0.019 |
+| H6 | 0.513 ± 0.010 | - | 0.508 ± 0.024 | 0.519 ± 0.023 | 0.520 ± 0.011 |
+| H7 | 0.547 ± 0.026 | - | 0.565 ± 0.016 | 0.584 ± 0.027 | 0.570 ± 0.028 |
+| H8 | 0.535 ± 0.028 | - | 0.566 ± 0.021 | 0.552 ± 0.025 | 0.562 ± 0.038 |
+| H9 | 0.560 ± 0.024 | - | 0.592 ± 0.017 | 0.561 ± 0.019 | 0.579 ± 0.026 |
+| H10 | 0.555 ± 0.008 | - | 0.533 ± 0.022 | 0.549 ± 0.016 | 0.552 ± 0.017 |
+| H11 | 0.529 ± 0.014 | - | 0.536 ± 0.030 | 0.508 ± 0.015 | 0.572 ± 0.034 |
+| H12 | 0.551 ± 0.027 | - | 0.552 ± 0.018 | 0.515 ± 0.029 | 0.560 ± 0.019 |
+| H13 | 0.569 ± 0.016 | - | 0.552 ± 0.023 | 0.572 ± 0.014 | 0.560 ± 0.023 |
+| H14 | 0.535 ± 0.012 | - | 0.577 ± 0.009 | 0.565 ± 0.017 | 0.571 ± 0.021 |
+| H15 | 0.552 ± 0.025 | - | 0.599 ± 0.018 | 0.570 ± 0.014 | 0.562 ± 0.029 |
+| H16 | 0.524 ± 0.024 | - | 0.534 ± 0.033 | 0.555 ± 0.017 | 0.539 ± 0.036 |
+| H17 | 0.527 ± 0.021 | - | 0.521 ± 0.020 | 0.503 ± 0.052 | 0.566 ± 0.026 |
+| H18 | 0.529 ± 0.014 | - | 0.525 ± 0.028 | 0.544 ± 0.014 | 0.566 ± 0.029 |
+| H19 | 0.558 ± 0.021 | - | 0.556 ± 0.019 | 0.572 ± 0.029 | 0.566 ± 0.021 |
+| H20 | 0.540 ± 0.022 | - | 0.578 ± 0.011 | 0.565 ± 0.024 | 0.564 ± 0.023 |
+| H21 | 0.573 ± 0.026 | - | 0.607 ± 0.010 | 0.558 ± 0.043 | 0.571 ± 0.025 |
+| H22 | 0.534 ± 0.018 | - | 0.536 ± 0.030 | 0.542 ± 0.014 | 0.541 ± 0.032 |
+| H23 | 0.525 ± 0.013 | - | 0.529 ± 0.032 | 0.518 ± 0.014 | 0.583 ± 0.016 |
+| H24 | 0.540 ± 0.023 | - | 0.535 ± 0.019 | 0.540 ± 0.022 | 0.561 ± 0.024 |
 | M2 | - / - | 0.534 ± 0.007 / 0.615 ± 0.016 | - / - | - / - | - / - |
 | M3 | - / - | 0.531 ± 0.010 / 0.601 ± 0.014 | - / - | - / - | - / - |
 | M4 | - / - | 0.534 ± 0.018 / 0.598 ± 0.030 | - / - | - / - | - / - |
@@ -1410,6 +1501,33 @@ None yet.
   finite, orientation matches nibabel's canonical RAS exactly; ~90 ms per 192³ forward,
   ~3 ms at 64³, peak GPU 1.8 GB. Next: `run_probes.sh` with the 8 models on the 16 MR
   tasks, then `totalseg_mri_organs` (next step 18).
+- FOMO25 on the 16 MR tasks (H1-H24, lxbelwahoo, all runs finished). The BraTS, BraTS
+  within-centre and UPENN blocks were regenerated from lxbelwahoo; the regenerated blocks keep
+  every earlier cell and add the G and H rows. LLD-MMRI is not regenerated (lxbelwahoo has no
+  F rows; see the note under its block). The MRI organ task is not run yet.
+  - **BraTS (in domain), AUROC:** FOMO25 does not beat the nnFoundation ViT. Best FOMO25
+    cell per sequence 0.820 (T1c, latent ROI), 0.816 (T1n, `mu_modality` ROI), 0.814 (T2f,
+    `mu_modality` whole crop), 0.804 (T2w, `mu_shared` whole crop), against ViT F1
+    0.839-0.877. It is level with CT-FM G1 (0.800-0.826), above the CNN (0.66-0.74) and
+    radiomics (0.76-0.78), and only just above the age reference (0.772). Within-centre the
+    same picture: best FOMO25 0.77-0.79, ViT F1 0.79-0.83, age 0.776.
+  - **The `mu` codes beat the bottleneck:** `mu_shared` (H7-H9, 0.74-0.81), `mu_modality`
+    (H13-H15, 0.73-0.82) and the latent (H19-H21, 0.75-0.82), against the bottleneck
+    (H1-H3, 0.71-0.79). The 1-8 mm information of the earlier stages helps.
+  - **`mu_modality` is not a weak control:** it scores as well as `mu_shared` on every BraTS
+    sequence and on UPENN, so on single-sequence tasks the contrast code still carries the
+    pathology. The disentanglement D47 tested for does not show in these probes.
+  - **The native 64³ view hurts:** on BraTS every native row but one (H16 T1c, 0.777 vs
+    0.775) is below its 192³ row (bottleneck H4-H6 0.60-0.71, latent H22-H24 0.65-0.76). So the field of view matters more than
+    matching the pre-training patch, for InstanceNorm as well (D47's open question, answered
+    for these tasks). The 64³ cut also drops parts of the larger gliomas.
+  - **UPENN OS (C-index):** everything near chance. Best FOMO25 0.607 (T1, latent ROI + 10
+    mm), ViT F3 0.580-0.623, age 0.619. Native bottleneck rows are at 0.49-0.54.
+  - **LLD-MMRI (out of domain):** FOMO25 0.51-0.73, CT-FM 0.57-0.71, both below ViT F2
+    (0.70-0.87) on every phase, and below radiomics R1 (0.69-0.83) except CT-FM on DWI
+    (0.714 vs 0.687).
+  - **Checkpoint config:** the checkpoint's own config confirms the 64³ pre-training patch
+    (D47).
 
 ### 2026-12-16
 - FOMO25 (#10, D47): `modeling/fomo25.py` and `fomo25_net.py`, eight probe-only models (the
