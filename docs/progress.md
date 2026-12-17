@@ -1412,8 +1412,8 @@ None yet.
   bottleneck, `mu_shared`, `mu_modality` and their concatenation, each on the 192³ crop and
   its central 64³), rows H1-H24 in the design, Cox and multiclass grids. MR tasks only. The
   encoder is vendored in torch (checked against upstream v1.0.1 `unet.py` /
-  `mmunetvae.py`); weights from the GitHub release, pinned by sha256. Waiting for the host
-  smoke test.
+  `mmunetvae.py`); weights from the GitHub release, pinned by sha256. Version 0.5.0.
+  Waiting for the host smoke test.
 - D46 host rerun (2026-12-11, lxbelwahoo) checked and tables regenerated from its results
   (only the `upenn_*` and `hecktor22_*` blocks; that clone's outputs are partial). Every
   survival run is Cox now: UPENN single-sequence C-indices equal the earlier `nnfb-cox`
