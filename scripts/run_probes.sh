@@ -8,10 +8,19 @@
 #
 # Settings (environment variables):
 #   MODELS="cnn vit"            frozen encoders; model i runs on the i-th entry of GPUS
+#                               (also dinov2[_3p], curia*, and CT-FM: "ctfm ctfm_native", D45)
+#                               FOMO25 (MR tasks only, D47; 8 models, 4 per GPU on "0 1"):
+#                               "fomo25 fomo25_native fomo25_shared fomo25_shared_native
+#                                fomo25_modality fomo25_modality_native fomo25_latent
+#                                fomo25_latent_native"
 #   GPUS="0 1"                  one GPU per model, extractions run in parallel
 #   RADIOMICS="original"        radiomics feature sets ("" skips radiomics, e.g. MRNet;
 #                               "original filtered" adds the dropped filtered set, D25)
 #   JOBS=32                     radiomics worker processes
+#
+# Organ tasks (totalseg_*, D43, D44): MODELS may also hold 2D slice encoders (dinov2, curia,
+# curia2, ...) and radiomics runs on them too; the covariate, centre and Cox steps are
+# skipped (their labels.csv has no group / age / time column).
 #
 # Safe to rerun: features already extracted are skipped; probes are cheap and refitted.
 set -euo pipefail
@@ -27,6 +36,11 @@ LOG_DIR=outputs/logs/$TASK
 mkdir -p "$LOG_DIR"
 read -ra MODEL_LIST <<< "$MODELS"
 read -ra GPU_LIST <<< "$GPUS"
+
+if [[ " $MODELS " == *" fomo25"* ]]; then
+  # One download of the FOMO25 checkpoint before the parallel extractions (D47).
+  uv run python -c "from nnfoundation_bench.weights import get_release_model; get_release_model('fomo25')"
+fi
 
 echo "== Extract frozen features ($MODELS) in the background, logs in $LOG_DIR"
 PIDS=()
@@ -96,6 +110,9 @@ if has_column time && has_column event && ! survival_only; then
   if has_column group; then
     uv run nnfb-cox probe "$TASK" --model covariates --column group
   fi
+elif survival_only && has_column group; then
+  # Centre as a Cox covariate (ref-site row); group_prior above is the centre hazard.
+  uv run nnfb-predict covariate-baseline "$TASK" --column group
 fi
 
 echo "== Design grid"

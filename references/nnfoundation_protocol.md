@@ -66,6 +66,18 @@ datasets" matches the 8 test rows; RSNA Spine and MRNet were used only for devel
   output by ~2 mm. The paper does not say which TotalSegmentator model or settings it used.
 - Metric: AUROC computed with sklearn from the softmax P(class 1) in glovita's
   `predictions.pt`.
+- Other frozen encoders (baselines, not the paper's protocol): the 2D slice encoders
+  (DINOv2, Curia, D38-D42) and CT-FM (3D, D45) read the QC crops in physical units, not the
+  z-scored arrays, and map them to [0, 1] with their own windows. CT-FM: CT -1024 to 2048
+  HU (its own), PET SUV 0-20 and MR per-volume percentiles (out of domain, our
+  assumption); `ctfm_native` uses its pre-training patch (central 72 x 128 x 128 mm, 3 mm
+  slices by averaging blocks of 3 slices).
+- FOMO25 (3D brain MRI, D47), MR tasks only: the QC crop in MR units scaled as in its
+  pre-training (foreground = above the volume minimum, clip at the foreground 99th
+  percentile, min-max to [0, 1], background 0), fed as (x, y, z) RAS (our crops are (z, y, x)
+  LPS) and the map turned back to LPS. Four feature types: the bottleneck, `mu_shared`,
+  `mu_modality` and their concatenation. `_native` variants use the central 64³ (its
+  pre-training patch). Body MRI (LLD-MMRI, MRI organs) is out of domain.
 
 ## Open questions
 - **KiTS Liver / Pancreas labels are not defined in the paper.** For liver we
@@ -162,3 +174,19 @@ datasets" matches the 8 test rows; RSNA Spine and MRNet were used only for devel
 - Official split (D37): `hecktor22_rfs_<pet|ct>_official` and `hecktor2022_rfs_<ct|pet>_official`
   keep the challenge's train/test cohorts (test: CHB, MDA, USZ) as one fold, 20% of train as
   val, so results can be set next to the challenge leaderboard.
+
+### `totalseg_<ct|mri>_organs` (not in the paper; Curia-2 organ recognition A1/A2)
+- Data: TotalSegmentator CT v2.0.1 (1228 scans, 117 structures) and MRI v2.0.0 (616 scans,
+  50 structures), expert masks for every structure (D43).
+- A sample is one (scan, organ): 192³ crop centred on the organ's bounding-box centre, cut at
+  extract time from the whole scan (1 mm, LPS, z-scored with whole-scan mean/std like every
+  other task). Pad: CT -1024 HU, MRI 0, z-scored with the scan's statistics.
+- Label: the organ's class, multi-class. CT class set (ASSUMPTION): the 97 TotalSegmentator
+  v1 classes present in v2 plus v2's merged `heart` (98); MRI: all 50. Organs < 1000 mm³ are
+  not samples. Splits on scans. Headline metric balanced accuracy (not AUROC).
+- Deviation: probe-only, no fine-tuning (glovita keys samples by image file).
+- Many v2.0.1 NIfTI headers (CT and some masks) have sform directions off orthonormal by
+  ~2e-4, which ITK refuses; they are read with the nearest orthonormal direction
+  (`read_image`, < 0.05 mm shift at the scan corners).
+- Leakage caveat: unknown whether TotalSegmentator scans are in nnFoundation's pretraining
+  set (Human Radiome). If they are, the encoder has seen these images (not the labels).

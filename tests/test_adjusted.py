@@ -69,3 +69,33 @@ def test_combine_writes_blends_and_the_adjusted_table(task):
     within = predict.render_block(f"cindex-within {task}").splitlines()
     assert within[0] == f"| ID | {task} |"
     assert any(line.startswith("| F2 | - / 0.") for line in within)
+
+
+def test_survival_only_tables_mix_cox_runs_and_skip_old_auroc_runs(task, tmp_path, monkeypatch):
+    """A task made survival-only (label = event, D46) whose results folder still holds an
+    AUROC run from before: the tables show C-index only, from the Cox probe (``score``
+    column) and the Cox blend (``risk`` column) alike, and ignore the old run."""
+    import pandas as pd
+
+    from nnfoundation_bench.modeling import survival
+
+    features.combine(task, model="vit", pooling=["roi_mean"], column=["age"])  # old AUROC run
+    root = tmp_path / "processed" / task
+    labels = pd.read_csv(root / "labels.csv")
+    labels.assign(label=labels["event"]).to_csv(root / "labels.csv", index=False)
+    monkeypatch.setattr(survival, "PROCESSED_DATA_DIR", tmp_path / "processed")
+    assert survival.is_survival(task)
+
+    features.probe(task, model="vit", pooling=["roi_mean"])  # Cox probe, ``score`` column
+    cox_probe.combine(task, model="vit", pooling=["roi_mean"], column=["age"])  # ``risk``
+    predict.covariate_baseline(task, column=["age"])
+    table = predict.render_block(f"adjusted {task}").splitlines()
+    assert table[0] == "| Run | C-index | Within-centre C-index |"
+    assert all("-" not in line.split(" | ", 1)[1] for line in table[2:])  # every cell filled
+    within = predict.auroc_stats(task, within_group=True)
+    assert {"vit_frozen_roi_mean_cox", "vit_frozen_roi_mean_plus_age_cox"} <= set(within.index)
+    assert not any(run.endswith("_logreg") for run in within.index)
+    import typer
+
+    with pytest.raises(typer.Exit, match="nnfb-cox combine"):
+        features.combine(task, model="vit", pooling=["roi_mean"], column=["age"])

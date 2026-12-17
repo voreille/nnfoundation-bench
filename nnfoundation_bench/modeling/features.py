@@ -11,7 +11,14 @@ The encoder is built with glovita's ``nnFoundationEncoder`` (same weights and
 architecture as fine-tuning). glovita's head sees the mean of this feature map
 (``mean`` below); the other poolings are what we compare against it. The 2D baselines
 (``dinov2``, ``dinov2_3p``, D38) run slice by slice on the QC crops instead
-(``slice_features``) and are pooled and probed the same way.
+(``slice_features``) and are pooled and probed the same way, as is the 3D CT encoder
+CT-FM (``ctfm``, ``ctfm_native``, D45; ``ctfm.py``), also on the QC crops, and the
+brain-MRI encoder FOMO25 (``fomo25*``, D47; ``fomo25.py``), on MR tasks only.
+
+Organ tasks (D43) store whole scans: ``extract`` cuts each organ's 192^3 crop from the scan
+at extract time (``organ_crop``) and ``probe`` fits a multinomial logistic regression,
+scored by balanced accuracy, accuracy and macro one-vs-rest AUROC. The 2D slice encoders get
+that crop mapped back to physical units instead (``organ_crop_units``, D44).
 """
 
 import json
@@ -26,8 +33,20 @@ from tqdm import tqdm
 
 from nnfoundation_bench.config import CROP_SIZE, INTERIM_DATA_DIR, PROCESSED_DATA_DIR, RESULTS_DIR
 from nnfoundation_bench.datasets import get_task
-from nnfoundation_bench.modeling.predict import binary_metrics
-from nnfoundation_bench.modeling.runs import processed_task, results_dir
+from nnfoundation_bench.modeling import ctfm, fomo25
+from nnfoundation_bench.modeling.ctfm import CTFM_MODELS
+from nnfoundation_bench.modeling.fomo25 import FOMO25_MODELS
+from nnfoundation_bench.modeling.predict import (
+    balanced_accuracy,
+    binary_metrics,
+    multiclass_metrics,
+)
+from nnfoundation_bench.modeling.runs import (
+    is_organ_task,
+    processed_task,
+    refuse_organ_tasks,
+    results_dir,
+)
 from nnfoundation_bench.modeling.slice_features import SLICE_ENCODERS
 from nnfoundation_bench.modeling.survival import (
     fit_cox_probe,
@@ -35,12 +54,13 @@ from nnfoundation_bench.modeling.survival import (
     survival_metrics,
     survival_table,
 )
-from nnfoundation_bench.weights import MODELS, get_checkpoint
+from nnfoundation_bench.weights import MODELS, RELEASE_MODELS, get_checkpoint
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
-# Frozen encoders: nnFoundation (3D) and the slice-wise 2D baselines (D38).
-FEATURE_MODELS = (*MODELS, *SLICE_ENCODERS)
+# Frozen encoders: nnFoundation (3D), the slice-wise 2D baselines (D38), CT-FM (D45) and
+# FOMO25 (MR only, D47).
+FEATURE_MODELS = (*MODELS, *SLICE_ENCODERS, *CTFM_MODELS, *FOMO25_MODELS)
 
 # ROI dilation for ``roi_margin_*`` poolings, in mm (= voxels at 1 mm).
 ROI_MARGIN_MM = 10.0
@@ -87,15 +107,34 @@ def cell_weights(mask: np.ndarray, grid: tuple[int, ...]) -> np.ndarray:
 
 
 def dilate(mask: np.ndarray, margin: float) -> np.ndarray:
+    """Voxels within ``margin`` voxels (Euclidean) of ``mask``.
+
+    The distance transform runs on the mask's bounding box widened by the margin only:
+    every voxel within the margin lies inside it, so the result equals a full-volume
+    transform (about 0.5 s per 192^3 crop) at a fraction of the cost.
+    """
     from scipy.ndimage import distance_transform_edt
 
+    mask = mask.astype(bool)
     if not mask.any():
-        return mask.astype(bool)
-    return distance_transform_edt(~mask.astype(bool)) <= margin
+        return mask
+    pad = int(np.ceil(margin)) + 1
+    box = []
+    for axis in range(mask.ndim):
+        idx = np.flatnonzero(mask.any(axis=tuple(a for a in range(mask.ndim) if a != axis)))
+        box.append(slice(max(int(idx[0]) - pad, 0), min(int(idx[-1]) + 1 + pad, mask.shape[axis])))
+    box = tuple(box)
+    out = np.zeros_like(mask)
+    out[box] = distance_transform_edt(~mask[box]) <= margin
+    return out
 
 
 def pool_features(
-    feature_map, mask: np.ndarray, roi_names: tuple[tuple[int, str], ...] = (), l2: bool = False
+    feature_map,
+    mask: np.ndarray,
+    roi_names: tuple[tuple[int, str], ...] = (),
+    l2: bool = False,
+    margin: np.ndarray | None = None,
 ):
     """Pool a (C, gz, gy, gx) map in every ``POOLINGS`` way; ``mask`` is (z, y, x) uint8.
 
@@ -107,12 +146,17 @@ def pool_features(
     ``l2`` adds every pooling again over tokens scaled to unit L2 norm (``<pooling>_l2``,
     D39). ``feature_map`` is a numpy array or a torch tensor; a tensor is pooled on its
     device (the axial 2D maps are ~450 MB, D38), and the pooled vectors come back as numpy.
+
+    ``margin`` is the ROI + ``ROI_MARGIN_MM`` mask on ``mask``'s grid, when it must come from
+    a larger volume than ``mask`` (CT-FM's native view of the crop, D45): default
+    ``dilate(mask > 0)``.
     """
     grid = tuple(feature_map.shape[1:])
     n_cells = int(np.prod(grid))
     # Pooling name -> cell weights summing to 1; None: ROI absent.
     weights = {"mean": np.full(n_cells, 1 / n_cells, np.float32)}
-    for name, roi in (("roi", mask > 0), ("roi_margin", dilate(mask > 0, ROI_MARGIN_MM))):
+    margin = dilate(mask > 0, ROI_MARGIN_MM) if margin is None else margin
+    for name, roi in (("roi", mask > 0), ("roi_margin", margin)):
         w = cell_weights(roi, grid).reshape(-1)
         weights[f"{name}_mean"] = w / w.sum() if w.sum() > 0 else weights["mean"]
     for value, name in roi_names:
@@ -196,22 +240,161 @@ def _read_b2nd(path: Path) -> np.ndarray:
     return blosc2.open(str(path), mode="r")[...]
 
 
-def _slice_map(task: str, case: str, model, encoder, device: str, shape):
-    """Slice-wise 2D feature map of one case (a tensor on ``device``), from its QC crop in
-    HU / SUV / MR units (the z-scored arrays lose the absolute scale the CT and PET windows
-    need)."""
-    import SimpleITK as sitk
+class LazyVolume:
+    """(z, y, x) view of a channel-first b2nd file; slicing reads only the chunks needed."""
 
-    from nnfoundation_bench.modeling.slice_features import prepare, slice_feature_map
+    def __init__(self, path: Path):
+        import blosc2
+
+        self.array = blosc2.open(str(path), mode="r")
+        self.shape = tuple(self.array.shape[1:])
+
+    def __getitem__(self, key: tuple[slice, ...]) -> np.ndarray:
+        return self.array[(0, *key)]
+
+
+class _PhysicalUnits:
+    """(z, y, x) view of a z-scored volume in physical units: ``image_z[key] * std + mean``."""
+
+    def __init__(self, image_z, mean: float, std: float):
+        self.image_z, self.mean, self.std = image_z, np.float32(mean), np.float32(std)
+
+    def __getitem__(self, key: tuple[slice, ...]) -> np.ndarray:
+        return self.image_z[key] * self.std + self.mean
+
+
+def organ_bbox(mask: np.ndarray, organ: int) -> tuple[slice, slice, slice]:
+    """Bounding box (slices) of ``mask == organ``; ValueError if the organ is absent."""
+    inside = mask == organ
+    if not inside.any():
+        raise ValueError(f"Label {organ} is not in the mask")
+    box = []
+    for axis in range(3):
+        idx = np.flatnonzero(inside.any(axis=tuple(a for a in range(3) if a != axis)))
+        box.append(slice(int(idx[0]), int(idx[-1]) + 1))
+    return tuple(box)
+
+
+def organ_crop(
+    image,
+    mask: np.ndarray,
+    organ: int,
+    size: int = CROP_SIZE[0],
+    pad: float = 0.0,
+    bbox: tuple[slice, slice, slice] | None = None,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """``size``^3 crop of ``image`` and of the binary mask ``mask == organ``, centred on the
+    organ's bounding-box centre (as ``roi_center``); ``pad`` outside the scan.
+
+    ``image`` is a (z, y, x) array or anything sliceable like one (``LazyVolume``).
+    ``bbox`` (from ``organ_bbox`` or ``scipy.ndimage.find_objects``) skips the search.
+    Returns (image crop float32, organ mask crop uint8, fraction of the organ inside).
+    """
+    bbox = organ_bbox(mask, organ) if bbox is None else bbox
+    total = int((mask[bbox] == organ).sum())
+    starts = [int(np.floor((b.start + b.stop - 1) / 2 - (size - 1) / 2 + 0.5)) for b in bbox]
+    src = tuple(
+        slice(max(a, 0), min(a + size, n)) for a, n in zip(starts, mask.shape, strict=True)
+    )
+    dst = tuple(slice(s.start - a, s.stop - a) for s, a in zip(src, starts, strict=True))
+    crop = np.full((size,) * 3, pad, np.float32)
+    organ_mask = np.zeros((size,) * 3, np.uint8)
+    crop[dst] = image[src]
+    organ_mask[dst] = mask[src] == organ
+    return crop, organ_mask, float(organ_mask.sum() / total)
+
+
+def _crop_cases(root: Path, cases: list[str], images: bool = True):
+    """(case, image (1, z, y, x), mask (z, y, x), {}) of the prepared 192^3 crops; image is
+    None with ``images=False`` (the 2D encoders read the QC crops instead)."""
+    for case in cases:
+        image = _read_b2nd(root / "images" / f"{case}.b2nd") if images else None
+        yield case, image, _read_b2nd(root / "masks" / f"{case}.b2nd")[0], {}
+
+
+def organ_crop_units(
+    image_z,
+    mask: np.ndarray,
+    organ: int,
+    mean: float,
+    std: float,
+    pad: float,
+    size: int = CROP_SIZE[0],
+    bbox: tuple[slice, slice, slice] | None = None,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """``organ_crop`` of a z-scored scan, mapped back to physical units (HU / MR):
+    ``image_z * std + mean`` inside the scan and ``pad`` (physical units) outside, for the
+    2D slice encoders and radiomics, which need the absolute scale (D44)."""
+    return organ_crop(_PhysicalUnits(image_z, mean, std), mask, organ, size, pad, bbox)
+
+
+def organ_samples(root: Path, cases: list[str]) -> pd.DataFrame:
+    """``labels.csv`` rows (``scan_id``, ``organ``...) of ``cases`` of an organ task, indexed
+    by ``case_id``, in the order of ``cases``."""
+    labels = pd.read_csv(root / "labels.csv", dtype={"case_id": str, "scan_id": str})
+    return labels.set_index("case_id").loc[cases]
+
+
+def _organ_cases(root: Path, cases: list[str], units: bool = False):
+    """(case, organ crop, organ mask, {roi_inside}) of an organ task: one scan at a time,
+    its image read lazily. The crop is z-scored (1, 192^3), padded with the scan's z-scored
+    pad value, or with ``units`` in physical units (192^3), padded with the task's
+    ``pad_value`` (``organ_crop_units``)."""
+    from scipy.ndimage import find_objects
+
+    organs = pd.read_csv(root / "organs.csv", dtype={"scan_id": str})
+    label_ids = organs.set_index(["scan_id", "organ"])["label_id"]
+    scans = pd.read_csv(root / "scans.csv", dtype={"scan_id": str}).set_index("scan_id")
+    pad_value = get_task(root.name).pad_value if units else None
+    for scan, samples in organ_samples(root, cases).groupby("scan_id", sort=True):
+        row = scans.loc[scan]
+        image = LazyVolume(root / "images" / f"{scan}.b2nd")
+        mask = _read_b2nd(root / "masks" / f"{scan}.b2nd")[0]
+        boxes = find_objects(mask)
+        for case, organ in samples["organ"].items():
+            label_id = int(label_ids[(scan, organ)])
+            box = boxes[label_id - 1]
+            if units:
+                crop, organ_mask, inside = organ_crop_units(
+                    image, mask, label_id, float(row["mean"]), float(row["std"]), pad_value,
+                    bbox=box,
+                )  # fmt: skip
+            else:
+                crop, organ_mask, inside = organ_crop(
+                    image, mask, label_id, pad=float(row["pad_z"]), bbox=box
+                )
+                crop = crop[None]
+            yield case, crop, organ_mask, {"roi_inside": np.float32(inside)}
+
+
+def _slice_map_array(volume: np.ndarray, modality: str, model, encoder, device: str):
+    """Slice-wise 2D feature map (a tensor on ``device``) of a (z, y, x) volume in HU /
+    SUV / MR units (the z-scored arrays lose the absolute scale the CT and PET windows
+    need)."""
+    from nnfoundation_bench.modeling import slice_features
+
+    prepared = slice_features.prepare(volume, modality, encoder)
+    return slice_features.slice_feature_map(
+        model, prepared, encoder.planes, device, to_numpy=False, encoder=encoder
+    )
+
+
+def _qc_crop(task: str, case: str, shape) -> np.ndarray:
+    """QC crop of one case in HU / SUV / MR units (the z-scored arrays lose the absolute
+    scale the CT and PET windows need), checked against the mask grid ``shape``."""
+    import SimpleITK as sitk
 
     path = INTERIM_DATA_DIR / processed_task(task) / "images" / f"{case}.nii.gz"
     crop = sitk.GetArrayFromImage(sitk.ReadImage(path))
     if crop.shape != tuple(shape):
         raise ValueError(f"{case}: QC crop {crop.shape} is not on the mask grid {shape}")
-    volume = prepare(crop, get_task(task).modality, encoder)
-    return slice_feature_map(
-        model, volume, encoder.planes, device, to_numpy=False, encoder=encoder
-    )
+    return crop
+
+
+def _slice_map(task: str, case: str, model, encoder, device: str, shape):
+    """``_slice_map_array`` of one case's QC crop (``data/interim/<task>/images/``)."""
+    crop = _qc_crop(task, case, shape)
+    return _slice_map_array(crop, get_task(task).modality, model, encoder, device)
 
 
 @app.command()
@@ -224,9 +407,20 @@ def extract(
     ),
     overwrite: bool = typer.Option(False, help="Recompute existing features"),
 ) -> None:
-    """Pool frozen-encoder features of every case of TASK (one forward pass each)."""
+    """Pool frozen-encoder features of every case of TASK (one forward pass each).
+
+    Organ tasks: one forward pass per (scan, organ) sample on its organ-centred crop, plus
+    ``roi_inside`` (fraction of the organ inside the crop).
+    """
     import torch
 
+    slice_encoder = SLICE_ENCODERS.get(model)
+    ctfm_input = CTFM_MODELS.get(model)
+    fomo_input = FOMO25_MODELS.get(model)
+    roi_names, modality = get_task(task).roi_names, get_task(task).modality
+    if fomo_input and modality != "MR":
+        raise typer.Exit(f"{model}: FOMO25 is a brain-MRI encoder, {task} is {modality}, not MR")
+    organ = is_organ_task(task)
     root = PROCESSED_DATA_DIR / task
     cases = sorted(json.loads((root / "labels.json").read_text()))
     out_dir = features_dir(task, model)
@@ -237,25 +431,58 @@ def extract(
     if not todo:
         return
 
-    roi_names = get_task(task).roi_names
-    slice_encoder = SLICE_ENCODERS.get(model)
+    precision = "bf16 autocast"
+    info = {}
     if slice_encoder:
         from nnfoundation_bench.modeling import slice_features
 
         encoder = slice_features.build_slice_encoder(model, device)
         checkpoint = slice_features.checkpoint(model)
+    elif ctfm_input:
+        encoder = ctfm.build_ctfm(device)
+        checkpoint = ctfm.checkpoint()
+        precision = "float32"
+    elif fomo_input:
+        encoder = fomo25.build_fomo25(device)
+        checkpoint = fomo25.checkpoint()
+        info = {"sha256": RELEASE_MODELS["fomo25"].sha256, "features": fomo_input.features}
+        precision = fomo25.precision(device)
     else:
         encoder = build_encoder(model, device)
         checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
-    for case in tqdm(todo, desc=f"{task} {model}"):
-        mask = _read_b2nd(root / "masks" / f"{case}.b2nd")[0]
+    units = bool(slice_encoder or ctfm_input or fomo_input)  # physical units, not z-scores
+    if organ:  # 2D slice encoders, CT-FM, FOMO25: organ crops in physical units, cut in memory
+        samples = _organ_cases(root, todo, units=units)
+    else:  # 2D slice encoders, CT-FM, FOMO25 read the QC crops, not the z-scored images
+        samples = _crop_cases(root, todo, images=not units)
+    for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
+        margin = None
         if slice_encoder:
-            fmap = _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
+            fmap = (
+                _slice_map_array(array, modality, encoder, slice_encoder, device)
+                if organ
+                else _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
+            )
+        elif ctfm_input or fomo_input:
+            # Intensities are scaled on the whole crop, then cut to the model's view. The
+            # ROI + 10 mm comes from the whole crop too: ROI voxels just outside the view
+            # still reach into it.
+            crop = array if organ else _qc_crop(task, case, mask.shape)
+            margin = dilate(mask > 0, ROI_MARGIN_MM)
+            if ctfm_input:
+                margin = margin[ctfm.view_box(mask.shape, ctfm_input)]
+                volume, mask = ctfm.native_view(ctfm.to_unit(crop, modality), mask, ctfm_input)
+                fmap = ctfm.ctfm_feature_map(encoder, volume, device)
+            else:
+                margin = margin[fomo25.view_box(mask.shape, fomo_input.size)]
+                volume, mask = fomo25.native_view(fomo25.to_unit(crop), mask, fomo_input.size)
+                fmap = fomo25.fomo25_feature_map(encoder, volume, fomo_input.features, device)
         else:
-            image = torch.from_numpy(_read_b2nd(root / "images" / f"{case}.b2nd"))[None]
+            image = torch.from_numpy(array)[None]
             with torch.no_grad(), torch.autocast(torch.device(device).type, dtype=torch.bfloat16):
                 fmap = feature_map(encoder, image.to(device)).float()[0].cpu().numpy()
-        arrays = pool_features(fmap, mask, roi_names, l2=bool(slice_encoder))
+        arrays = pool_features(fmap, mask, roi_names, l2=bool(slice_encoder), margin=margin)
+        arrays |= extra
         if save_maps:
             arrays["map"] = np.asarray(fmap.cpu() if slice_encoder else fmap, np.float16)
         tmp = out_dir / f".partial.{case}.npz"
@@ -266,11 +493,12 @@ def extract(
             {
                 "model": model,
                 "checkpoint": checkpoint,
+                **info,
                 "feature_dim": int(fmap.shape[0]),
                 "grid": list(fmap.shape[1:]),
                 "poolings": keys,
                 "roi_margin_mm": ROI_MARGIN_MM,
-                "precision": "bf16 autocast",
+                "precision": precision,
             },
             indent=2,
         )
@@ -294,10 +522,15 @@ def fit_probe(
     split: dict[str, np.ndarray],
     cs=PROBE_CS,
     l1_ratios=(0.0,),
-) -> tuple[np.ndarray, dict, float]:
+    multiclass: bool = False,
+):
     """Logistic regression on train, hyperparameters picked by val AUROC.
 
-    Returns test scores, the chosen ``{"C", "l1_ratio"}`` and the val AUROC. ``l1_ratio``
+    Returns test scores, the chosen ``{"C", "l1_ratio"}`` and the val AUROC. With
+    ``multiclass`` (organ tasks, D43) it is a multinomial regression picked by val balanced
+    accuracy, and returns ``(proba, C, val balanced accuracy)``: ``proba`` is (n_test, K)
+    with one column per class of ``y`` (``np.unique(y)``; 0 for a class missing from
+    train). ``l1_ratio``
     0 is plain L2 (lbfgs); values in (0, 1] give an elastic net (saga), whose L1 part sets
     the weights of redundant features to zero. Missing values (NaN, e.g. a radiomics
     feature on an empty ROI) get the train median; features are then standardised with
@@ -333,12 +566,20 @@ def fit_probe(
                 # val AUROC decides whether that fit is used.
                 warnings.simplefilter("ignore", ConvergenceWarning)
                 clf.fit(x[tr], y[tr])
-            val_scores = clf.predict_proba(x[va])[:, 1]
-            auc = roc_auc_score(y[va], val_scores) if len(np.unique(y[va])) > 1 else np.nan
-            if best[1] is None or auc > best[0]:
-                best = (auc, {"C": c, "l1_ratio": l1_ratio}, clf)
-    val_auc, params, clf = best
-    return clf.predict_proba(x[te])[:, 1], params, float(val_auc)
+            if multiclass:
+                score = balanced_accuracy(y[va], clf.predict(x[va]))
+            else:
+                val_scores = clf.predict_proba(x[va])[:, 1]
+                score = roc_auc_score(y[va], val_scores) if len(np.unique(y[va])) > 1 else np.nan
+            if best[1] is None or score > best[0]:
+                best = (score, {"C": c, "l1_ratio": l1_ratio}, clf)
+    val_score, params, clf = best
+    if not multiclass:
+        return clf.predict_proba(x[te])[:, 1], params, float(val_score)
+    classes = np.unique(y)
+    proba = np.zeros((len(te), len(classes)))
+    proba[:, np.searchsorted(classes, clf.classes_)] = clf.predict_proba(x[te])
+    return proba, params["C"], float(val_score)
 
 
 def task_labels(task: str) -> tuple[list[str], np.ndarray, list[dict]]:
@@ -366,6 +607,8 @@ def probe_folds(
     AUROC (C-index for survival tasks) per fold.
     """
     cases, y, splits = task_labels(task)
+    if is_organ_task(task):
+        return organ_probe_folds(task, run, x, cases, y, splits, select, l1_ratios)
     survival = survival_table(task)
     if survival is not None:
         if l1_ratios != (0.0,):
@@ -399,6 +642,45 @@ def probe_folds(
         scores_per_fold.append(metrics[key])
     mean, std = np.nanmean(scores_per_fold), np.nanstd(scores_per_fold, ddof=1)
     logger.info(f"{run}: test {key} {mean:.4f} ± {std:.4f}")
+    return scores_per_fold
+
+
+def organ_probe_folds(task, run, x, cases, y, splits, select=None, l1_ratios=(0.0,)) -> list:
+    """``probe_folds`` of an organ task: multinomial probe per fold (D43). Writes
+    metrics.json (balanced accuracy, accuracy, macro AUROC), predictions.csv
+    (``case_id,scan_id,organ,label,pred,p_pred``) and probs.npz (``case_id``, ``classes``,
+    ``probs``); returns the test balanced accuracy per fold."""
+    samples = pd.read_csv(
+        PROCESSED_DATA_DIR / processed_task(task) / "labels.csv",
+        dtype={"case_id": str, "scan_id": str},
+    ).set_index("case_id")
+    classes = np.unique(y)
+    index = {c: i for i, c in enumerate(cases)}
+    scores_per_fold = []
+    for fold, split in enumerate(splits):
+        if not split["val"]:
+            raise typer.Exit(f"{task} fold {fold}: empty val split, C cannot be chosen")
+        idx = {k: np.array([index[c] for c in v], dtype=int) for k, v in split.items()}
+        cols = np.arange(x.shape[1]) if select is None else select(x[idx["train"]])
+        proba, c, val = fit_probe(x[:, cols], y, idx, l1_ratios=l1_ratios, multiclass=True)
+        proba = proba.astype(np.float32)
+        test = samples.loc[split["test"], ["scan_id", "organ"]].reset_index()
+        test["label"] = y[idx["test"]]
+        test["pred"] = classes[proba.argmax(1)]
+        test["p_pred"] = proba.max(1)
+        metrics = {"task": task, "run": run, "fold": fold, "num_features": len(cols)}
+        metrics |= {"probe_C": c, "val_balanced_accuracy": val}
+        metrics |= multiclass_metrics(test["label"].to_numpy(), proba, classes)
+        out_dir = results_dir(task, run, fold)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        test.to_csv(out_dir / "predictions.csv", index=False)
+        np.savez(
+            out_dir / "probs.npz", case_id=np.array(split["test"]), classes=classes, probs=proba
+        )
+        (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
+        scores_per_fold.append(metrics["balanced_accuracy"])
+    mean, std = np.nanmean(scores_per_fold), np.nanstd(scores_per_fold, ddof=1)
+    logger.info(f"{run}: test balanced accuracy {mean:.4f} ± {std:.4f}")
     return scores_per_fold
 
 
@@ -436,11 +718,12 @@ def probe(
 FUSIONS = ("concat", "mean", "stack")
 
 
-def fused_run_name(model: str, method: str, pooling: str | None) -> str:
-    """``vit_fused_concat_roi_mean_logreg``; radiomics: ``radiomics_original_fused_concat_logreg``."""
+def fused_run_name(model: str, method: str, pooling: str | None, kind: str = "logreg") -> str:
+    """``vit_fused_concat_roi_mean_logreg``; radiomics: ``radiomics_original_fused_concat_logreg``.
+    ``kind`` is the probe: ``cox`` on survival tasks (D46)."""
     if model == "radiomics":
-        return f"radiomics_original_fused_{method}_logreg"
-    return f"{model}_fused_{method}_{pooling}_logreg"
+        return f"radiomics_original_fused_{method}_{kind}"
+    return f"{model}_fused_{method}_{pooling}_{kind}"
 
 
 def check_same_cases(tasks: list[str]) -> None:
@@ -503,11 +786,15 @@ def fuse(
 ) -> None:
     """Late fusion across modalities (D14, D30): M2 concatenation, M3 mean of the
     embeddings (one encoder, one space), M4 score stacking. Results go to
-    ``outputs/results/NAME/`` with ``fusion.json`` naming the source tasks."""
+    ``outputs/results/NAME/`` with ``fusion.json`` naming the source tasks. On survival
+    tasks every probe is a ridge Cox model and M4 stacks the Cox risks (runs ``..._cox``,
+    C-index; D46)."""
+    refuse_organ_tasks(*tasks, what="late fusion")
     check_same_cases(tasks)
     (RESULTS_DIR / name).mkdir(parents=True, exist_ok=True)
     (RESULTS_DIR / name / "fusion.json").write_text(json.dumps({"tasks": tasks}, indent=2))
     cases, _, _ = task_labels(name)
+    kind = probe_kind(name)
     methods = method or list(FUSIONS)
     if model == "radiomics":
         from nnfoundation_bench.modeling.radiomics_baseline import load_features
@@ -518,11 +805,15 @@ def fuse(
         groups = {p: [load_pooled(t, model, p, cases) for t in tasks] for p in pooling or POOLINGS}
     for pool, xs in groups.items():
         for m in methods:
-            run = fused_run_name(model, m, pool)
+            run = fused_run_name(model, m, pool, kind)
             if m == "concat":
                 probe_folds(name, run, np.hstack(xs))
             elif m == "mean":
                 probe_folds(name, run, np.mean(xs, axis=0))
+            elif m == "stack" and kind == "cox":
+                from nnfoundation_bench.modeling.cox_probe import stack_cox_folds
+
+                stack_cox_folds(name, run, xs)
             elif m == "stack":
                 stack_folds(name, run, xs)
             else:
@@ -613,6 +904,9 @@ def combine(
     """Image probe + covariate probe blended on val (D36). Run
     ``<image run>_plus_<columns>_logreg``; compare with the image run and
     ``covariates_<columns>_logreg`` (``<!-- generated: adjusted TASK -->``)."""
+    refuse_organ_tasks(task, what="image + covariate blends")
+    if survival_table(task) is not None:
+        raise typer.Exit(f"{task} is a survival task: use nnfb-cox combine (D36, D46)")
     cases, _, _ = task_labels(task)
     columns = column or ["age"]
     x_cov = task_covariates(task, cases, columns)
