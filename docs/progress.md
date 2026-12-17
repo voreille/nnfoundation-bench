@@ -91,6 +91,11 @@ Next steps:
    lxbelwahoo `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh totalseg_mri_organs`,
    then the same for `totalseg_mri_organs_official`. The LLD-MMRI block still lacks the G and H
    rows: it needs a workspace that holds both the F rows and lxbelwahoo's G/H results.
+19. Light fine-tuning (D48): nnFoundation = T1 (paper recipe, glovita), fold 0 on
+   `lld_mmri_malignant_delay` done (test 0.818, ~50 h). Slice encoders:
+   `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling cls_attention|roi_attention [--head-only]`
+   (rows L1-L9): DINOv2 L1-L3 done on `lld_mmri_malignant_delay` (log 2026-11-27).
+   Next: Curia / Curia-2 (L4-L9), a harder phase, more T1 folds (`--epochs 20 --tag ep20`).
 
 ## Backlog
 
@@ -158,6 +163,14 @@ would trigger it. Move an item to "Next steps" when it is picked up.
     statistics the model was trained on.
   - **Larger slices** (512 px, ~5.5 mm tokens) for small ROIs (GTVn); **CLS token** of the
     ROI slices as an extra row.
+- **Frozen probe of a 3D DINOv2 (SSL3D "gamma" checkpoint, Primus-M, CC BY 4.0;
+  `docs/literature.md`).** Trained with the DINO loss and KoLeo on the mean of the patch
+  tokens (no CLS), on OpenMind. Tests whether a DINO objective gives better frozen 3D
+  embeddings than nnFoundation's MAE (F2) and than 2D DINOv2 (B2). Needs a loader for the
+  Primus-M checkpoint (160³ input in the challenge, width 864) in `features.py`; compare
+  with the SSL3D MAE Primus-M checkpoint (`DKFZ_MAE`) to separate the objective from the
+  model size and data. *Trigger:* later, after the light fine-tuning (L1-L9) and T1
+  results.
 - **Erase the centre from the features (LEACE, Belrose et al. 2023)** with a linear eraser
   fit per fold on train, then probe. Within-centre AUROC (D24) already removes the centre
   from the *metric*; LEACE would remove it from the *features*, which matters if centre-free
@@ -241,6 +254,11 @@ runs stay in the per-task runs tables).
 | H7-H12 | FOMO25 `mu_shared` | H1-H6 with the sequence-invariant code: all 5 stages pooled to the bottleneck grid, 1x1 conv 992 -> 256 | `fomo25_shared[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
 | H13-H18 | FOMO25 `mu_modality` | H1-H6 with the contrast code (256 channels), a control: should score below `mu_shared` | `fomo25_modality[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
 | H19-H24 | FOMO25 latent | H1-H6 with `[mu_shared, mu_modality]` (512 channels), the decoder's input | `fomo25_latent[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| L1 | Light fine-tuning (2D) | DINOv2 + LoRA (rank 8 on attention and patch embedding), attention over the slices' CLS tokens, linear head; AnyMC3D recipe, per task, 16 random slices per training step, every slice at test (D48) | `dinov2_lora_cls_attention_k16` | all | ready |
+| L2 | Light fine-tuning (2D) | L1 with attention over the ROI patch tokens (log ROI fraction added to the logits; constant query = B2) | `dinov2_lora_roi_attention_k16` | MRNet n/a | ready |
+| L3 | Light fine-tuning (2D) | L2 with a frozen backbone (task query and head only) | `dinov2_head_roi_attention_k16` | MRNet n/a | ready |
+| L4-L6 | Light fine-tuning (2D) | L1-L3 with Curia (L6: Curia's own recipe, frozen backbone + attention head) | `curia_<lora\|head>_<pooling>_k16` | as L1-L3 | ready |
+| L7-L9 | Light fine-tuning (2D) | L1-L3 with Curia-2 | `curia2_<lora\|head>_<pooling>_k16` | as L1-L3 | ready |
 | S1 | Input size | Fixed 192³ at 1 mm (current preprocessing; same as F1-F3) | see F1-F3 | all | ready |
 | S2 | Input size | Native 1 mm, input size = FOV; ViT absolute position embedding interpolated (glovita default) |  | all | planned |
 | S3 | Input size | Same as S2, but the ViT absolute position embedding is cut out (FOV < 192) instead of interpolated, consistent with RoPE; CNN n/a |  | all | planned |
@@ -1466,6 +1484,40 @@ None yet.
   Curia noted for the backlog: model size (ViT-L vs ViT-B), token size, CT-heavy
   pre-training (164M CT vs 64M MR images), whole-slice training vs our 192 mm crops and
   per-slice z-score.
+- Literature notes on adapting 2D foundation models to 3D classification in
+  `docs/literature.md`:
+  - AnyMC3D (per-task LoRA on frozen DINOv2 / v3 matches medical models)
+  - MST
+  - Ark and UMedPT (shared encoder, task heads)
+  - ExPLoRA, RAD-DINO and MedDINOv3 (self-supervised adaptation)
+  - LoRA vs full fine-tuning
+
+  No shared adapter across 3D tasks evaluated on held-out datasets was found. Proposed
+  ladder: frozen, then attention head, then per-task LoRA, then shared LoRA (leave one
+  dataset out), then self-supervised LoRA.
+- T1 (nnFoundation full fine-tuning, paper recipe) started on the host for the first time:
+  `lld_mmri_malignant_delay`, ViT, fold 0, 52 GB on GPU 0. accelerate's "--mixed_precision
+  was set to 'no'" warning is harmless (glovita sets bf16 on its Accelerator); the launcher
+  now passes `--mixed_precision bf16`.
+- Light fine-tuning of the slice encoders (D48, rows L1-L9): AnyMC3D reimplemented
+  (`nnfb-slicetune`), with CLS or ROI-token attention pooling, LoRA or head only, K random
+  slices per step. Smoke tests on 6 cases per split here (DINOv2 LoRA with K = 16 and with
+  all slices; Curia head-only; Curia-2 LoRA): all run, 1.59M trainable for DINOv2 LoRA,
+  0.60M for Curia-2. Smoke outputs removed. The AaronC-BME/AnyMC3D reproduction (no
+  licence, one PDCAD val AUROC reported) served as a reference only.
+- T1 speed (host): ~30 min per epoch (1,600 volumes, ~1.1 s each, GPU 0 at 100%), so ~50 GPU
+  hours per fold at the paper's 100 epochs (~250 for 5 folds); val AUROC 0.59 -> 0.66 after 3
+  epochs. 20 epochs (paper's reduced compute, `--tag ep20`) would be ~10 h per fold.
+- `nnfb-slicetune` timing: the first host run (40 cases per split, 1 epoch) reported 127 s
+  per epoch and 0.0 GB, both wrong. The time included reading the 120 crops and scoring
+  the test set, and the memory was read on GPU 0 instead of `--device`. Fixed: cases are
+  read before training (~0.7 s per case, logged), epochs log train and val seconds, and
+  peak memory is that of `--device`. Smoke test on 4 cases: ~0.25 s per training case
+  (DINOv2, LoRA, K = 16), 3.7 GB.
+- nnFoundation's choice of MAE over DINOv2 checked in the paper and code
+  (`docs/literature.md`). The SSL3D challenge's 3D DINOv2 (team "gamma", Primus-M) has no
+  CLS token and no registers, but keeps the DINO loss and KoLeo on the mean of the patch
+  tokens. Frozen probe of that checkpoint added to the backlog.
 
 ### 2026-11-27
 - TotalSegmentator CT on lxbelwahoo: dataset unzipped on the NAS (1228 CT / 616 MRI subjects, linked
@@ -1474,6 +1526,26 @@ None yet.
   and ~26 of 118 masks per scan). `preprocessing.read_image` now reads such files with nibabel and
   the nearest orthonormal direction (corner shift < 0.05 mm); nibabel declared as a dependency.
   Rerun: 4 scans, 124 samples, 79 classes, no failures.
+
+- Light fine-tuning (D48) of DINOv2 on `lld_mmri_malignant_delay`, 5 splits (host, GPU 1,
+  three runs in parallel, 2-5 h each). Test AUROC, mean ± std:
+  - L2 LoRA + ROI attention, K = 16: 0.907 ± 0.021 (0.918 0.914 0.885 0.881 0.937)
+  - L3 head only + ROI attention: 0.903 ± 0.014 (0.913 0.893 0.905 0.882 0.921)
+  - L1 LoRA + CLS attention (AnyMC3D as published): 0.722 ± 0.040
+  - for reference, frozen ROI mean B2 0.899 ± 0.016, F2 0.867 ± 0.013.
+
+  L2 and L3 are level with B2 (+0.008, +0.004; L2 above on 4 of 5 splits, L3 on 5 of 5 by
+  0.001-0.018): learning the pooling or adapting the backbone adds little over the frozen
+  ROI mean on this task. CLS attention over all slices is far below, close to the
+  whole-crop probe B1 (0.692): the ROI, not the fine-tuning, carries the signal. LoRA
+  overfits fast (train focal loss -> 0; best val epoch 1-9 on 4 of 5 splits), so the
+  50-case val selection does most of the work. ~25-90 s per epoch depending on the
+  parallel load, 2-5 GB GPU.
+- T1 (nnFoundation ViT, full fine-tuning, paper recipe) on `lld_mmri_malignant_delay` fold 0
+  finished on the host (2026-11-28): 100 epochs in ~50 h on one H100 (11-26 15:39 to 11-28
+  17:19). Best val AUROC 0.908 at epoch 34 (last epoch 0.883). For comparison, the three DINOv2 slicetune runs (5 folds each,
+  in parallel on GPU 1) took 3.1 h (head only), 6.7 h (LoRA + ROI attention) and 8 h (LoRA +
+  CLS attention), including ~10-13 min of case loading.
 
 ### 2026-12-01
 - TotalSegmentator organ tasks run on lxbelwahoo. Prepare: CT 1228 scans, 70,976 samples, 98
@@ -1550,6 +1622,13 @@ None yet.
   0.639), below the ViT and level with radiomics; age + HPV + centre 0.603. Results: UPENN, nothing beats age
   (0.619); HECKTOR22, centre 0.620, ViT CT ROI 0.628, ViT CT + centre 0.657; official split,
   ViT CT F3 0.663, centre 0.594.
+
+- T1 fold 0 test AUROC (best checkpoint, 249 cases): **0.818** (AP 0.830). Same split: L2
+  0.918, L3 0.913, B2 0.912, F2 0.860, R1 0.760, L1 0.752, F1 0.679. Full fine-tuning of
+  the ViT (~50 GPU hours) is below its own frozen ROI-mean probe (F2, ~15 min extraction)
+  and below every ROI-based run; val (0.908 on 50 cases) overstated it. T1 pools the whole
+  crop (CLS token, as in the paper), and lands between F1 and F2. One fold only; `last`
+  checkpoint not scored yet.
 
 ### 2026-12-10
 - Survival tasks report the C-index only (D46, user's choice). `upenn_os_*` and

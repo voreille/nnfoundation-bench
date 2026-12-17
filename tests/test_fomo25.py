@@ -790,8 +790,8 @@ def test_h_rows_are_the_fomo25_runs_in_every_design_and_other_rows_are_unchanged
     assert design_ids()["fomo25_modality_frozen_roi_margin_mean_logreg"] == "H15"
     assert design_ids(kind="cox")["fomo25_native_frozen_mean_cox"] == "H4"
     # Regression: every other row keeps its id and order.
-    assert [k for k in DESIGN_RUNS if not k.startswith("H")] == DESIGN_ROWS_BEFORE
-    assert [k for k in COX_DESIGN_RUNS if not k.startswith("H")] == COX_ROWS_BEFORE
+    assert [k for k in DESIGN_RUNS if not k.startswith(("H", "L"))] == DESIGN_ROWS_BEFORE
+    assert [k for k in COX_DESIGN_RUNS if not k.startswith(("H", "L"))] == COX_ROWS_BEFORE
     assert [k for k in MULTICLASS_DESIGNS if not k.startswith("H")] == [
         "F1", "F2", "F3", "R1", *(k for k in DESIGN_ROWS_BEFORE if k[0] in "BCG"),
     ]  # fmt: skip

@@ -123,6 +123,27 @@ def _normalise(x, inputs: str):
     return (x - mean) / torch.where(std < 1e-6, 1.0, std)
 
 
+def model_inputs(
+    slices, size: int = SLICE_SIZE, inputs: str = "imagenet", clip_min: float | None = None
+):
+    """(B, 1, a, b) slices from ``prepare`` to (B, C, size, size) encoder inputs: resize,
+    optional lower clip, normalisation (see module doc)."""
+    import torch.nn.functional as F
+
+    resize = (
+        {"mode": "bilinear"} if inputs == "imagenet" else {"mode": "bicubic", "antialias": True}
+    )
+    x = F.interpolate(slices, size=(size, size), **resize)
+    if clip_min is not None:
+        x = x.clamp_min(clip_min)
+    return _normalise(x, inputs)
+
+
+def num_skip_tokens(model) -> int:
+    """Tokens before the patch tokens: CLS + registers (none for Curia)."""
+    return 1 + getattr(model.config, "num_register_tokens", 0)
+
+
 def plane_tokens(
     model,
     volume,
@@ -136,23 +157,16 @@ def plane_tokens(
     """Patch tokens of every slice along ``axis``: (n_slices, g, g, C) on the volume's
     device, in (z, y, x) order. ``volume`` is a (z, y, x) tensor from ``prepare``."""
     import torch
-    import torch.nn.functional as F
 
     slices = volume.movedim(axis, 0)[:, None]  # (n, 1, a, b), a/b in (z, y, x) order
     flip = superior_up and axis != 0  # rows are z for coronal and sagittal slices
     if flip:
         slices = slices.flip(2)
-    n_skip = 1 + getattr(model.config, "num_register_tokens", 0)  # CLS + registers
+    n_skip = num_skip_tokens(model)
     grid = size // model.config.patch_size
-    resize = (
-        {"mode": "bilinear"} if inputs == "imagenet" else {"mode": "bicubic", "antialias": True}
-    )
     out = []
     for start in range(0, len(slices), batch_size):
-        x = F.interpolate(slices[start : start + batch_size], size=(size, size), **resize)
-        if clip_min is not None:
-            x = x.clamp_min(clip_min)
-        x = _normalise(x, inputs)
+        x = model_inputs(slices[start : start + batch_size], size, inputs, clip_min)
         tokens = model(pixel_values=x).last_hidden_state[:, n_skip:]
         out.append(tokens.reshape(len(x), grid, grid, -1).float())
     tokens = torch.cat(out)

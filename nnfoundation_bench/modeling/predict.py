@@ -310,6 +310,16 @@ DESIGN_RUNS = {
     **slice_rows("C", CURIA_512_MODELS, first=13),
     **slice_rows("G", CTFM_ROW_MODELS),
     **slice_rows("H", FOMO25_ROW_MODELS),
+    # Light per-task fine-tuning of the slice encoders, AnyMC3D recipe (D48): LoRA with
+    # attention over the slices' CLS tokens (as published), LoRA with attention over the ROI
+    # tokens, and frozen backbone + ROI attention head; 16 random slices per training step.
+    **{
+        f"L{1 + 3 * k + i}": (lambda p, run=f"{m}_{kind}_k16": run)
+        for k, m in enumerate(("dinov2", "curia", "curia2"))
+        for i, kind in enumerate(
+            ("lora_cls_attention", "lora_roi_attention", "head_roi_attention")
+        )
+    },
     # Late fusion of per-modality ROI-mean embeddings (D14, D30), on a fused task
     # (``nnfb-features fuse``): concatenation, mean, score stacking on val.
     "M2": lambda m, p: f"{m}_fused_concat_roi_mean_{p}",

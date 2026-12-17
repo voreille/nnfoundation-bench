@@ -837,8 +837,10 @@ def test_existing_design_rows_are_unchanged():
         design_ids,
     )
 
-    assert [k for k in DESIGN_RUNS if k not in G_RUNS and k[0] != "H"] == EXISTING_DESIGN_ROWS
-    assert [k for k in COX_DESIGN_RUNS if k not in G_RUNS and k[0] != "H"] == EXISTING_COX_ROWS
+    assert [k for k in DESIGN_RUNS if k not in G_RUNS and k[0] not in "HL"] == EXISTING_DESIGN_ROWS
+    assert [
+        k for k in COX_DESIGN_RUNS if k not in G_RUNS and k[0] not in "HL"
+    ] == EXISTING_COX_ROWS
     # Organ tasks also show R1 and the 2D slice encoders' B and C rows since #6 (D44).
     bc_rows = [k for k in EXISTING_DESIGN_ROWS if k[0] in "BC"]
     multiclass = [k for k in MULTICLASS_DESIGNS if k not in G_RUNS and k[0] != "H"]
