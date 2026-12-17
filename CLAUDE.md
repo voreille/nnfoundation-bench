@@ -116,6 +116,8 @@ code skips work that is already done.
 - `scripts/run_probes.sh <task>` (host only): for a prepared task, extracts frozen features
   (CNN and ViT on two GPUs) and radiomics, fits every probe (F1-F3, R1), prints the
   design grid. `RADIOMICS=""` skips radiomics (MRNet has no ROI). Settings in the header.
+- `scripts/run_slice_encoders.sh` (host only): DINOv2 / Curia / Curia-2, axial and 3 planes,
+  on every task that lacks them, whole-crop and ROI probes only; resumable, unattended.
 - `scripts/run_benchmark.sh <task>` (host only) runs download, prepare, every
   pretrained model x fold spread over `GPUS` (`SCRATCH=1` adds random-init baselines),
   then the summary. It skips

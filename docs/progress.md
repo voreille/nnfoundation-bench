@@ -97,6 +97,14 @@ Next steps:
    `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling cls_attention|roi_attention [--head-only]`
    (rows L1-L9): DINOv2 L1-L3 done on `lld_mmri_malignant_delay` (log 2026-11-27).
    Next: Curia / Curia-2 (L4-L9), a harder phase, more T1 folds (`--epochs 20 --tag ep20`).
+20. 2D slice encoders on every task, for the cross-model table (decided 2026-12-17: keep
+   axial and 3 planes, whole crop and ROI pooling only; no ROI + 10 mm, no L2):
+   `scripts/run_slice_encoders.sh 2>&1 | tee outputs/logs/slice_encoders.log` on lxbelwahoo.
+   Runs DINOv2, Curia, Curia-2 (axial and 3 planes) on HECKTOR HPV, BraTS, UPENN,
+   HECKTOR22 (+ official), STOIC (`stoic_covid` linked to `stoic_severe`'s features), LLD
+   DWI (DINOv2 3 planes, probes only) and both organ tasks (+ official), CT organs last.
+   Rough time: ~5 h for the binary and survival tasks, ~4 h MRI organs, 20-40 h CT organs
+   (CPU-bound); resumable. Results are copied to the shared results folder at the end.
 
 ## Backlog
 
