@@ -1062,3 +1062,10 @@ within 2 years), and the second kind of task in D33 (binary label plus time/even
   orientation FOMO25's preprocessing uses). ~90 ms per 192³ forward, ~3 ms per 64³ (H100,
   bf16), peak GPU memory 1.8 GB. Feature spread by type: `mu_shared` std ~1.2-1.35, latent
   ~0.85-0.96, `mu_modality` ~0.17, bottleneck ~0.11-0.14 (0.09 native).
+- **Checked (2026-12-17), pre-training patch:** the checkpoint's own `hyper_parameters.config`
+  says `patch_size (64, 64, 64)`, so `_native` = 64³ stands. Upstream disagrees with itself:
+  `run_pretraining.sh` and `pretrain.py` use 64, the README's example commands use 96; the
+  checkpoint settles it. Same config: `mmunetvae`, 100 epochs, `mask_ratio` 0.2,
+  `mask_patch_size` 4, `augmentation_preset` none, bf16-mixed, batch 4, AdamW 1e-4. It also
+  records `train_dataset_size` 10,068 (val 1,119): one epoch is ~10k samples, not ~60k
+  scans; what a sample is (scan or session pair) is not recorded.
