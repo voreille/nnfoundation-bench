@@ -86,10 +86,11 @@ Next steps:
    crop links are missing there), then `MODELS="ctfm ctfm_native" RADIOMICS=""
    scripts/run_probes.sh stoic_covid`. Organ CT extraction is CPU-bound (GPUs near 0 %):
    a `--shard i/n` option for `extract` would cut the ~10 h if more organ runs come.
-18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): the 16 MR tasks are done
-   (2026-12-17, log; BraTS and UPENN blocks regenerated). Left: the MRI organ task, on
-   lxbelwahoo `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh totalseg_mri_organs`,
-   then the same for `totalseg_mri_organs_official`. The LLD-MMRI block still lacks the G and H
+18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): the 16 MR tasks and
+   `totalseg_mri_organs` are done (2026-12-17, log; BraTS, UPENN and MRI organ blocks
+   regenerated). Left: the official split, on lxbelwahoo
+   `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh totalseg_mri_organs_official`
+   (probes only: it reuses the parent's features). The LLD-MMRI block still lacks the G and H
    rows: it needs a workspace that holds both the F rows and lxbelwahoo's G/H results.
 19. Light fine-tuning (D48): nnFoundation = T1 (paper recipe, glovita), fold 0 on
    `lld_mmri_malignant_delay` done (test 0.818, ~50 h). Slice encoders:
@@ -247,13 +248,13 @@ runs stay in the per-task runs tables).
 | G2 | 3D CT foundation model | G1, mean over the ROI | `ctfm_frozen_roi_mean_<p>` | MRNet n/a | ready |
 | G3 | 3D CT foundation model | G1, mean over the ROI + 10 mm | `ctfm_frozen_roi_margin_mean_<p>` | MRNet n/a | ready |
 | G4-G6 | 3D CT foundation model, native input | G1-G3 on CT-FM's pre-training patch: central 72 x 128 x 128 mm of the crop at 3 x 1 x 1 mm (24 x 128 x 128), map (512, 2, 8, 8) (D45) | `ctfm_native_frozen_<pooling>_<p>` | as G1-G3 | ready |
-| H1 | 3D brain-MRI foundation model | FOMO25 (frozen U-Net encoder of a multi-modal VAE, pre-trained on ~60k brain MRIs), the 192³ crop in MR units scaled to [0, 1] (clip at the foreground 99th percentile), fed as RAS; bottleneck map (512, 12, 12, 12); whole crop (D47); one value per cell | `fomo25_frozen_mean_<p>` | MR tasks only | done (MR tasks; organ task pending) |
-| H2 | 3D brain-MRI foundation model | H1, mean over the ROI | `fomo25_frozen_roi_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks; organ task pending) |
-| H3 | 3D brain-MRI foundation model | H1, mean over the ROI + 10 mm | `fomo25_frozen_roi_margin_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks; organ task pending) |
-| H4-H6 | 3D brain-MRI foundation model, native input | H1-H3 on FOMO25's pre-training patch, the central 64³ of the crop, map (512, 4, 4, 4) | `fomo25_native_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
-| H7-H12 | FOMO25 `mu_shared` | H1-H6 with the sequence-invariant code: all 5 stages pooled to the bottleneck grid, 1x1 conv 992 -> 256 | `fomo25_shared[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
-| H13-H18 | FOMO25 `mu_modality` | H1-H6 with the contrast code (256 channels), a control: should score below `mu_shared` | `fomo25_modality[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
-| H19-H24 | FOMO25 latent | H1-H6 with `[mu_shared, mu_modality]` (512 channels), the decoder's input | `fomo25_latent[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| H1 | 3D brain-MRI foundation model | FOMO25 (frozen U-Net encoder of a multi-modal VAE, pre-trained on ~60k brain MRIs), the 192³ crop in MR units scaled to [0, 1] (clip at the foreground 99th percentile), fed as RAS; bottleneck map (512, 12, 12, 12); whole crop (D47); one value per cell | `fomo25_frozen_mean_<p>` | MR tasks only | done (MR tasks, MRI organs; official split pending) |
+| H2 | 3D brain-MRI foundation model | H1, mean over the ROI | `fomo25_frozen_roi_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks, MRI organs; official split pending) |
+| H3 | 3D brain-MRI foundation model | H1, mean over the ROI + 10 mm | `fomo25_frozen_roi_margin_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks, MRI organs; official split pending) |
+| H4-H6 | 3D brain-MRI foundation model, native input | H1-H3 on FOMO25's pre-training patch, the central 64³ of the crop, map (512, 4, 4, 4) | `fomo25_native_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks, MRI organs; official split pending) |
+| H7-H12 | FOMO25 `mu_shared` | H1-H6 with the sequence-invariant code: all 5 stages pooled to the bottleneck grid, 1x1 conv 992 -> 256 | `fomo25_shared[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks, MRI organs; official split pending) |
+| H13-H18 | FOMO25 `mu_modality` | H1-H6 with the contrast code (256 channels), a control: should score below `mu_shared` | `fomo25_modality[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks, MRI organs; official split pending) |
+| H19-H24 | FOMO25 latent | H1-H6 with `[mu_shared, mu_modality]` (512 channels), the decoder's input | `fomo25_latent[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks, MRI organs; official split pending) |
 | L1 | Light fine-tuning (2D) | DINOv2 + LoRA (rank 8 on attention and patch embedding), attention over the slices' CLS tokens, linear head; AnyMC3D recipe, per task, 16 random slices per training step, every slice at test (D48) | `dinov2_lora_cls_attention_k16` | all | ready |
 | L2 | Light fine-tuning (2D) | L1 with attention over the ROI patch tokens (log ROI fraction added to the logits; constant query = B2) | `dinov2_lora_roi_attention_k16` | MRNet n/a | ready |
 | L3 | Light fine-tuning (2D) | L2 with a frozen backbone (task query and head only) | `dinov2_head_roi_attention_k16` | MRNet n/a | ready |
@@ -1200,6 +1201,30 @@ Balanced accuracy, accuracy and macro one-vs-rest AUROC; cells `CNN / ViT`.
 | G4 | 0.579 ± 0.013 | 0.551 ± 0.011 | 0.963 ± 0.003 | 0.688 (n=1) | 0.647 (n=1) | 0.975 (n=1) |
 | G5 | 0.750 ± 0.008 | 0.747 ± 0.007 | 0.982 ± 0.002 | 0.821 (n=1) | 0.805 (n=1) | 0.990 (n=1) |
 | G6 | 0.753 ± 0.011 | 0.744 ± 0.011 | 0.983 ± 0.001 | 0.812 (n=1) | 0.799 (n=1) | 0.990 (n=1) |
+| H1 | 0.405 ± 0.011 | 0.387 ± 0.010 | 0.920 ± 0.005 | - | - | - |
+| H2 | 0.498 ± 0.021 | 0.519 ± 0.013 | 0.916 ± 0.006 | - | - | - |
+| H3 | 0.542 ± 0.016 | 0.560 ± 0.008 | 0.933 ± 0.006 | - | - | - |
+| H4 | 0.217 ± 0.012 | 0.200 ± 0.009 | 0.809 ± 0.007 | - | - | - |
+| H5 | 0.505 ± 0.012 | 0.499 ± 0.008 | 0.920 ± 0.003 | - | - | - |
+| H6 | 0.522 ± 0.011 | 0.505 ± 0.006 | 0.929 ± 0.003 | - | - | - |
+| H7 | 0.377 ± 0.005 | 0.357 ± 0.003 | 0.913 ± 0.004 | - | - | - |
+| H8 | 0.577 ± 0.013 | 0.588 ± 0.013 | 0.949 ± 0.002 | - | - | - |
+| H9 | 0.595 ± 0.011 | 0.597 ± 0.019 | 0.954 ± 0.003 | - | - | - |
+| H10 | 0.312 ± 0.015 | 0.308 ± 0.013 | 0.875 ± 0.003 | - | - | - |
+| H11 | 0.485 ± 0.008 | 0.490 ± 0.005 | 0.918 ± 0.005 | - | - | - |
+| H12 | 0.501 ± 0.020 | 0.501 ± 0.020 | 0.922 ± 0.006 | - | - | - |
+| H13 | 0.378 ± 0.008 | 0.356 ± 0.005 | 0.912 ± 0.003 | - | - | - |
+| H14 | 0.592 ± 0.011 | 0.612 ± 0.009 | 0.953 ± 0.004 | - | - | - |
+| H15 | 0.604 ± 0.010 | 0.613 ± 0.007 | 0.958 ± 0.003 | - | - | - |
+| H16 | 0.335 ± 0.016 | 0.330 ± 0.009 | 0.888 ± 0.004 | - | - | - |
+| H17 | 0.492 ± 0.013 | 0.506 ± 0.014 | 0.917 ± 0.004 | - | - | - |
+| H18 | 0.503 ± 0.018 | 0.500 ± 0.024 | 0.923 ± 0.004 | - | - | - |
+| H19 | 0.400 ± 0.015 | 0.382 ± 0.018 | 0.920 ± 0.005 | - | - | - |
+| H20 | 0.616 ± 0.006 | 0.634 ± 0.005 | 0.957 ± 0.003 | - | - | - |
+| H21 | 0.627 ± 0.011 | 0.633 ± 0.016 | 0.961 ± 0.003 | - | - | - |
+| H22 | 0.346 ± 0.014 | 0.342 ± 0.003 | 0.891 ± 0.003 | - | - | - |
+| H23 | 0.511 ± 0.009 | 0.525 ± 0.010 | 0.926 ± 0.004 | - | - | - |
+| H24 | 0.527 ± 0.015 | 0.524 ± 0.010 | 0.930 ± 0.004 | - | - | - |
 <!-- end generated -->
 
 ### kits_liver
@@ -1600,6 +1625,14 @@ None yet.
     (0.714 vs 0.687).
   - **Checkpoint config:** the checkpoint's own config confirms the 64³ pre-training patch
     (D47).
+- FOMO25 on `totalseg_mri_organs` (5 splits, lxbelwahoo; MRI organ block regenerated, no
+  earlier cell changed). Balanced accuracy, best 0.627 ± 0.011 (latent, ROI + 10 mm, H21):
+  far below Curia-2 (C8 0.943), the nnFoundation ViT (F2 0.893), DINOv2 (B8 0.839) and
+  CT-FM (G2 0.770), above radiomics (0.471) and the CNN (0.467). Body MRI is out of domain
+  for a brain-only encoder. Same patterns as on BraTS: the `mu` codes beat the bottleneck
+  (ROI + 10 mm: bottleneck 0.542, `mu_shared` 0.595, `mu_modality` 0.604, latent 0.627),
+  whole-crop pooling is weak (0.38-0.41), and every native 64³ row but one (H5 0.505 vs H2
+  0.498) is below its 192³ row. The official split is still to run.
 
 ### 2026-12-16
 - FOMO25 (#10, D47): `modeling/fomo25.py` and `fomo25_net.py`, eight probe-only models (the
