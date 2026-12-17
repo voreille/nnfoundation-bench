@@ -1055,6 +1055,10 @@ within 2 years), and the second kind of task in D33 (binary label plus time/even
   multi-output extract loop; a pass is 0.1-0.3 s); the decoder, the log-variances and the
   raw 992-channel concatenation; tiling over the 192³ crop; fine-tuning (glovita cannot
   load it); CT and PET tasks.
-- **Open:** the host smoke test (real weights on 3 BraTS and 3 LLD-MMRI cases: finite
-  features, shapes, time, GPU memory, and that the brain lands as in a FOMO-60K axial view
-  after `to_ras`); 16 mm cells are coarse for small ROIs (tiling is a follow-up).
+- **Open:** 16 mm cells are coarse for small ROIs (tiling is a follow-up).
+- **Checked (2026-12-17):** host smoke test on lxbelwahoo with the real weights, 3 BraTS
+  (T1c) and 3 LLD-MMRI (T2) cases, all 8 models: map shapes as specified, all finite;
+  `to_ras` of each QC crop equals nibabel's canonical RAS array of the same NIfTI (the
+  orientation FOMO25's preprocessing uses). ~90 ms per 192³ forward, ~3 ms per 64³ (H100,
+  bf16), peak GPU memory 1.8 GB. Feature spread by type: `mu_shared` std ~1.2-1.35, latent
+  ~0.85-0.96, `mu_modality` ~0.17, bottleneck ~0.11-0.14 (0.09 native).

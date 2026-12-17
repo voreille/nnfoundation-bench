@@ -86,11 +86,8 @@ Next steps:
    crop links are missing there), then `MODELS="ctfm ctfm_native" RADIOMICS=""
    scripts/run_probes.sh stoic_covid`. Organ CT extraction is CPU-bound (GPUs near 0 %):
    a `--shard i/n` option for `extract` would cut the ~10 h if more organ runs come.
-18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): code done, unit-tested on
-   synthetic crops with a random-init network. On lxbelwahoo, smoke test first (real
-   weights, 3 BraTS and 3 LLD-MMRI cases: finite features, map shapes, time per case, GPU
-   memory, and that the brain lands as in a FOMO-60K axial view after `to_ras`), then for
-   each MR task (`brats_gbm_*`, `upenn_os_*`, `lld_mmri_malignant_*`, `totalseg_mri_organs`):
+18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): merged (#11), host smoke test
+   passed 2026-12-17 (log). On lxbelwahoo, for each MR task (`brats_gbm_*`, `upenn_os_*`, `lld_mmri_malignant_*`, `totalseg_mri_organs`):
    `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh <task>`.
 
 ## Backlog
@@ -1406,6 +1403,13 @@ None yet.
   exactly. Waiting for the host smoke test.
 - CT-FM merged with #6 (`lluis/dev`): organ tasks now run CT-FM on the physical-unit organ
   crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.
+
+### 2026-12-17
+- FOMO25 (#11 merged into `lluis/dev`) smoke test on lxbelwahoo with the real weights: 3
+  BraTS T1c and 3 LLD-MMRI T2 cases through all 8 models. Shapes as specified, features
+  finite, orientation matches nibabel's canonical RAS exactly; ~90 ms per 192³ forward,
+  ~3 ms at 64³, peak GPU 1.8 GB. Next: `run_probes.sh` with the 8 models on the 16 MR
+  tasks, then `totalseg_mri_organs` (next step 18).
 
 ### 2026-12-16
 - FOMO25 (#10, D47): `modeling/fomo25.py` and `fomo25_net.py`, eight probe-only models (the
