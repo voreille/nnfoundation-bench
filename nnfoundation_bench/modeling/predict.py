@@ -15,9 +15,12 @@ from loguru import logger
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from nnfoundation_bench.config import PROCESSED_DATA_DIR, RESULTS_DIR
+from nnfoundation_bench.datasets import TASKS
 from nnfoundation_bench.modeling.runs import (
     eval_run_name,
+    is_organ_task,
     processed_task,
+    refuse_organ_tasks,
     results_dir,
     run_dir,
     run_name,
@@ -42,6 +45,34 @@ def binary_metrics(labels: np.ndarray, scores: np.ndarray) -> dict:
         "ap": float("nan") if single_class else float(average_precision_score(labels, scores)),
         "n": len(labels),
         "n_positive": int(labels.sum()),
+    }
+
+
+def balanced_accuracy(labels: np.ndarray, pred: np.ndarray) -> float:
+    """Mean recall over the classes present in ``labels``."""
+    labels, pred = np.asarray(labels), np.asarray(pred)
+    return float(np.mean([np.mean(pred[labels == k] == k) for k in np.unique(labels)]))
+
+
+def multiclass_metrics(labels: np.ndarray, proba: np.ndarray, classes) -> dict:
+    """Organ tasks (D43): balanced accuracy (headline), accuracy and macro one-vs-rest
+    AUROC over the classes present in ``labels`` (NaN with fewer than two). ``proba`` has
+    one column per entry of ``classes``."""
+    labels, classes = np.asarray(labels), np.asarray(classes)
+    pred = classes[np.asarray(proba).argmax(1)]
+    column = {c: i for i, c in enumerate(classes.tolist())}
+    present = np.unique(labels).tolist()
+    auroc_macro = (
+        float(np.mean([roc_auc_score(labels == k, proba[:, column[k]]) for k in present]))
+        if len(present) > 1
+        else float("nan")
+    )
+    return {
+        "balanced_accuracy": balanced_accuracy(labels, pred),
+        "accuracy": float(np.mean(pred == labels)),
+        "auroc_macro": auroc_macro,
+        "n": len(labels),
+        "n_classes": len(classes),
     }
 
 
@@ -97,6 +128,7 @@ def predict(
     Results go to ``outputs/results/<task>/<run>/`` for ``best`` and
     ``<run>_last/`` for ``last``, so evaluating one never overwrites the other.
     """
+    refuse_organ_tasks(task, what="glovita inference")
     run = run_name(model, lr, scratch, tag)
     result_run = eval_run_name(run, checkpoint)
     out_dir = results_dir(task, result_run, fold)
@@ -141,6 +173,7 @@ def group_baseline(task: str) -> None:
     confounders; model AUROCs should be read against it. Survival tasks: risk = the
     group's events per day of follow-up, scored by C-index.
     """
+    refuse_organ_tasks(task, what="the group baseline")
     root = PROCESSED_DATA_DIR / processed_task(task)
     labels = pd.read_csv(root / "labels.csv", dtype={"case_id": str})
     if "group" not in labels:
@@ -195,6 +228,7 @@ def covariate_baseline(
     """
     from nnfoundation_bench.modeling.features import probe_folds, task_labels
 
+    refuse_organ_tasks(task, what="covariate baselines")
     columns = column or ["age"]
     labels = pd.read_csv(
         PROCESSED_DATA_DIR / processed_task(task) / "labels.csv", dtype={"case_id": str}
@@ -225,8 +259,9 @@ def summarize(task: str) -> None:
 def slice_rows(
     prefix: str, models: tuple[str, ...], kind: str | None = None, first: int = 1
 ) -> dict:
-    """Rows ``<prefix><first>``... for 2D slice encoders: whole crop, ROI and ROI + 10 mm
-    means per model (as F1-F3), in the order of ``models``. ``kind`` fixes the probe kind."""
+    """Rows ``<prefix><first>``... for model-independent frozen encoders (2D slice encoders,
+    CT-FM, FOMO25): whole crop, ROI and ROI + 10 mm means per model (as F1-F3), in the order of
+    ``models``. ``kind`` fixes the probe kind."""
     return {
         f"{prefix}{first - 1 + i + 3 * k}": (
             lambda p, m=m, pool=pool: f"{m}_frozen_{pool}_{kind or p}"
@@ -240,6 +275,14 @@ def slice_rows(
 CURIA_MODELS = ("curia", "curia_3p", "curia2", "curia2_3p")
 # Axial slices at 512 px (D42): Curia (C13-C15), Curia-2 (C16-C18).
 CURIA_512_MODELS = ("curia_512", "curia2_512")
+# CT-FM, 3D CT encoder (D45): 192^3 crop (G1-G3), its native 3 mm patch (G4-G6).
+CTFM_ROW_MODELS = ("ctfm", "ctfm_native")
+# FOMO25, brain-MRI encoder (D47): bottleneck (H1-H6), mu_shared (H7-H12), mu_modality
+# (H13-H18), [mu_shared, mu_modality] (H19-H24); each on the 192^3 crop, then the central 64^3.
+FOMO25_ROW_MODELS = (
+    "fomo25", "fomo25_native", "fomo25_shared", "fomo25_shared_native",
+    "fomo25_modality", "fomo25_modality_native", "fomo25_latent", "fomo25_latent_native",
+)  # fmt: skip
 
 # Design-benchmark rows (docs/progress.md) -> run name, given the pretrained model ``m``
 # and the probe kind ``p`` (``logreg``, or ``cox`` on survival tasks).
@@ -265,7 +308,9 @@ DESIGN_RUNS = {
     "B9": lambda p: f"dinov2_3p_frozen_roi_mean_l2_{p}",
     **slice_rows("C", CURIA_MODELS),
     **slice_rows("C", CURIA_512_MODELS, first=13),
-    # Light per-task fine-tuning of the slice encoders, AnyMC3D recipe (D43): LoRA with
+    **slice_rows("G", CTFM_ROW_MODELS),
+    **slice_rows("H", FOMO25_ROW_MODELS),
+    # Light per-task fine-tuning of the slice encoders, AnyMC3D recipe (D48): LoRA with
     # attention over the slices' CLS tokens (as published), LoRA with attention over the ROI
     # tokens, and frozen backbone + ROI attention head; 16 random slices per training step.
     **{
@@ -294,12 +339,27 @@ def model_independent(run) -> bool:
 
 
 def metric_key(task: str) -> str:
-    """metrics.json key of the task's main metric: ``cindex`` or ``auroc``."""
+    """metrics.json key of the task's main metric: ``balanced_accuracy`` (organ tasks, D43),
+    ``cindex`` or ``auroc``."""
+    if is_organ_task(task):
+        return "balanced_accuracy"
     return "cindex" if survival_table(task) is not None else "auroc"
 
 
 def metric_label(task: str) -> str:
+    if is_organ_task(task):
+        return "balanced accuracy"
     return "C-index" if survival_table(task) is not None else "AUROC"
+
+
+def metric_stats(task: str, key: str) -> pd.DataFrame:
+    """Test ``mean``, ``std`` and fold ``count`` of metrics.json ``key`` per run of TASK
+    (runs without that key are left out; empty if none)."""
+    paths = (RESULTS_DIR / task).glob("*/fold*/metrics.json")
+    rows = [r for p in paths if key in (r := json.loads(p.read_text()))]
+    if not rows:
+        return pd.DataFrame(columns=["mean", "std", "count"])
+    return pd.DataFrame(rows).groupby("run")[key].agg(["mean", "std", "count"])
 
 
 def task_groups(task: str) -> pd.Series | None:
@@ -322,30 +382,42 @@ def auroc_stats(task: str, within_group: bool = False) -> pd.DataFrame:
     empty = pd.DataFrame(columns=["mean", "std", "count"])
     key = metric_key(task)
     if not within_group:
-        paths = (RESULTS_DIR / task).glob("*/fold*/metrics.json")
         # Only runs reporting the task's metric: nnfb-cox runs on a task with a binary
         # label (D32) report a C-index and are left out of its AUROC tables.
-        rows = [r for p in paths if key in (r := json.loads(p.read_text()))]
-    elif (groups := task_groups(task)) is None:
+        return metric_stats(task, key)
+    if (groups := task_groups(task)) is None:
         return empty
-    else:
-        rows = []
-        for path in (RESULTS_DIR / task).glob("*/fold*/predictions.csv"):
-            cases = pd.read_csv(path, dtype={"case_id": str})
+    rows = []
+    for path in (RESULTS_DIR / task).glob("*/fold*/predictions.csv"):
+        cases = pd.read_csv(path, dtype={"case_id": str})
+        group = cases["case_id"].map(groups).to_numpy()
+        if key == "cindex":
+            # Survival task: Cox runs only, whichever command wrote them (D46).
+            if (risk := risk_column(cases)) is None:
+                continue
+            value = within_group_cindex(
+                cases["event"].to_numpy(), cases["time"].to_numpy(), risk, group
+            )
+        else:
             if "score" not in cases:  # nnfb-cox runs (D32): ``risk``, no class score
                 continue
-            group = cases["case_id"].map(groups).to_numpy()
-            score = cases["score"].to_numpy()
-            if key == "cindex":
-                value = within_group_cindex(
-                    cases["event"].to_numpy(), cases["time"].to_numpy(), score, group
-                )
-            else:
-                value = within_group_auroc(cases["label"].to_numpy(), score, group)
-            rows.append({"run": path.parent.parent.name, key: value})
+            value = within_group_auroc(cases["label"].to_numpy(), cases["score"].to_numpy(), group)
+        rows.append({"run": path.parent.parent.name, key: value})
     if not rows:
         return empty
     return pd.DataFrame(rows).groupby("run")[key].agg(["mean", "std", "count"])
+
+
+def risk_column(cases: pd.DataFrame) -> np.ndarray | None:
+    """Cox risk of a predictions.csv: ``risk`` (nnfb-cox, Cox stacking and blends) or
+    ``score`` (``nnfb-features`` Cox probes on survival tasks); None without time/event
+    (an AUROC run)."""
+    if not {"time", "event"} <= set(cases):
+        return None
+    for column in ("risk", "score"):
+        if column in cases:
+            return cases[column].to_numpy(float)
+    return None
 
 
 def format_auroc(row: pd.Series, n_folds: int = 5) -> str:
@@ -356,10 +428,14 @@ def format_auroc(row: pd.Series, n_folds: int = 5) -> str:
     return f"{row['mean']:.3f}{std}{folds}"
 
 
+def format_stats(stats: pd.DataFrame) -> pd.Series:
+    """``"mean ± std"`` per run of a ``*_stats`` table (empty Series if empty)."""
+    return stats.apply(format_auroc, axis=1) if len(stats) else pd.Series(dtype=str)
+
+
 def auroc_summary(task: str, within_group: bool = False) -> pd.Series:
     """``"mean ± std"`` test AUROC per run of TASK (empty if nothing is evaluated)."""
-    stats = auroc_stats(task, within_group)
-    return stats.apply(format_auroc, axis=1) if len(stats) else pd.Series(dtype=str)
+    return format_stats(auroc_stats(task, within_group))
 
 
 def design_table(
@@ -369,6 +445,7 @@ def design_table(
     headers: dict[str, str] | None = None,
     designs: dict | None = None,
     ref: str | None = "group_prior",
+    always: tuple[str, ...] = ("F1", "F2", "F3", "T1", "T1-last", "R1"),
 ) -> str:
     """Markdown grid: one row per design, one column per task, cells ``CNN / ViT``
     (one value for model-independent rows such as radiomics).
@@ -376,6 +453,7 @@ def design_table(
     ``kinds`` gives each task's probe kind (default ``logreg``), ``headers`` its column
     title (default the task name). Rows without any run in these tasks are left out.
     ``designs`` defaults to ``DESIGN_RUNS``; ``ref`` (last row) is left out when None.
+    Rows in ``always`` are shown even without runs.
     """
     kinds, headers = kinds or {}, headers or {}
     titles = [headers.get(t, t) for t in summaries]
@@ -388,7 +466,7 @@ def design_table(
             names = [run(p)] if single else [run(m, p) for m in models]
             found |= any(n in s for n in names)
             cells.append(" / ".join(s.get(n, "-") for n in names))
-        if found or design in ("F1", "F2", "F3", "T1", "T1-last", "R1"):
+        if found or design in always:
             lines.append(f"| {design} | " + " | ".join(cells) + " |")
     if ref is not None:
         cells = [s.get(ref, "n/a") for s in summaries.values()]
@@ -409,6 +487,8 @@ COX_DESIGN_RUNS = {
     "B9": lambda p: "dinov2_3p_frozen_roi_mean_l2_cox",
     **slice_rows("C", CURIA_MODELS, "cox"),
     **slice_rows("C", CURIA_512_MODELS, "cox", first=13),
+    **slice_rows("G", CTFM_ROW_MODELS, "cox"),
+    **slice_rows("H", FOMO25_ROW_MODELS, "cox"),
     "ref-age": lambda p: "covariates_age_cox",
     "ref-age+hpv": lambda p: "covariates_age_hpv_cox",
     "ref-site": lambda p: "covariates_group_cox",
@@ -433,12 +513,12 @@ def cindex_stats(task: str, within_group: bool = False) -> pd.DataFrame:
         rows = []
         for path in (RESULTS_DIR / task).glob("*/fold*/predictions.csv"):
             cases = pd.read_csv(path, dtype={"case_id": str})
-            if "risk" not in cases:  # AUROC runs
+            if (risk := risk_column(cases)) is None:  # AUROC runs
                 continue
             c = within_group_cindex(
                 cases["time"].to_numpy(float),
                 cases["event"].to_numpy(int),
-                cases["risk"].to_numpy(float),
+                risk,
                 cases["case_id"].map(groups).to_numpy(),
             )
             rows.append({"run": path.parent.parent.name, "cindex": c})
@@ -456,15 +536,17 @@ def cindex_summary(task: str, within_group: bool = False) -> pd.Series:
 def adjusted_table(task: str) -> str:
     """Image + covariate blends (D36) of TASK next to their parts: for every
     ``<image>_plus_<columns>`` run, the rows ``covariates_<columns>``, ``<image>`` and the
-    blend, with AUROC and C-index (plus within-centre columns for tasks with groups)."""
+    blend, with AUROC and C-index (plus within-centre columns for tasks with groups);
+    survival-only tasks show the C-index columns only."""
     has_groups = task_groups(task) is not None
-    stats = {
-        "AUROC": auroc_stats(task),
-        "C-index": cindex_stats(task),
-    }
+    survival_only = survival_table(task) is not None  # C-index only (D46)
+    stats = {"C-index": cindex_stats(task)}
+    if not survival_only:
+        stats["AUROC"] = auroc_stats(task)
     if has_groups:
-        stats["Within-centre AUROC"] = auroc_stats(task, within_group=True)
         stats["Within-centre C-index"] = cindex_stats(task, within_group=True)
+        if not survival_only:
+            stats["Within-centre AUROC"] = auroc_stats(task, within_group=True)
     columns = [c for c in ("AUROC", "Within-centre AUROC", "C-index", "Within-centre C-index")
                if c in stats]  # fmt: skip
     runs = {r for s in stats.values() for r in s.index}
@@ -524,6 +606,33 @@ def runs_table(
     return "\n".join(lines)
 
 
+# Organ tasks (D43): F1-F3 probes, radiomics (R1), the 2D slice encoders (B, C rows; D44) and
+# CT-FM (G rows, D45) and FOMO25 (H rows, D47), three metrics per task
+# (``<!-- generated: multiclass -->``).
+MULTICLASS_DESIGNS = {
+    k: run for k, run in DESIGN_RUNS.items() if k in ("F1", "F2", "F3", "R1") or k[0] in "BCGH"
+}
+MULTICLASS_METRICS = {
+    "balanced_accuracy": "balanced accuracy",
+    "accuracy": "accuracy",
+    "auroc_macro": "macro AUROC",
+}
+
+
+def multiclass_table(tasks: list[str]) -> str:
+    """Design grid of organ tasks: one column per (task, metric), cells ``CNN / ViT`` (one
+    value for model-independent rows). F1-F3 always, other rows only with results."""
+    summaries, headers = {}, {}
+    for task in tasks:
+        for key, label in MULTICLASS_METRICS.items():
+            column = f"{task}:{key}"
+            summaries[column] = format_stats(metric_stats(task, key))
+            headers[column] = f"{task} ({label})"
+    return design_table(
+        summaries, headers=headers, designs=MULTICLASS_DESIGNS, ref=None, always=("F1", "F2", "F3")
+    )
+
+
 # Generated blocks in a markdown file (task patterns are shell globs, default: all):
 #   <!-- generated: design [patterns...] -->         ...  <!-- end generated -->
 #   <!-- generated: design-within [patterns...] -->  ...  <!-- end generated -->
@@ -531,6 +640,9 @@ def runs_table(
 #   <!-- generated: cindex [patterns...] -->         ...  <!-- end generated -->
 #   <!-- generated: cindex-within [patterns...] -->  ...  <!-- end generated -->
 #   <!-- generated: adjusted <task> -->              ...  <!-- end generated -->
+#   <!-- generated: multiclass [patterns...] -->     ...  <!-- end generated -->
+# design / design-within / runs: binary and survival tasks; organ tasks (D43) only show in
+# multiclass (balanced accuracy, accuracy, macro AUROC).
 # design-within: within-centre AUROC, for the tasks that have a group column.
 # cindex: C-index of the nnfb-cox probes (D32), for tasks with a binary label plus
 # time/event; survival-only tasks (D27) show their C-index in the design grids.
@@ -550,9 +662,16 @@ def match_tasks(patterns: list[str]) -> list[str]:
 
 def render_block(spec: str) -> str:
     kind, *args = spec.split()
+    if kind == "multiclass":
+        tasks = [t for t in match_tasks(args) if is_organ_task(t)]
+        return multiclass_table(tasks) if tasks else "No results yet."
     if kind in ("design", "design-within"):
         within = kind == "design-within"
-        tasks = [t for t in match_tasks(args) if not within or task_groups(t) is not None]
+        tasks = [
+            t
+            for t in match_tasks(args)
+            if not is_organ_task(t) and (not within or task_groups(t) is not None)
+        ]
         if not tasks:
             return "No results yet."
         return design_table(
@@ -572,6 +691,8 @@ def render_block(spec: str) -> str:
         return adjusted_table(args[0])
     if kind == "runs" and len(args) == 1:
         task = args[0]
+        if is_organ_task(task):
+            return f"{task} is an organ task: see its multiclass block."
         stats = auroc_stats(task)
         if not len(stats):
             return "No results yet."
@@ -583,6 +704,12 @@ def render_block(spec: str) -> str:
 def update_generated(text: str, render=render_block) -> str:
     """Replace the body of every generated block of ``text`` with ``render(spec)``."""
     return GENERATED_BLOCK.sub(lambda m: f"{m['open']}{render(m['spec'])}\n{m['close']}", text)
+
+
+def _organ_tasks_only(pattern: str) -> list[str]:
+    """Registered tasks matching the glob ``pattern`` if they are all organ tasks, else []."""
+    matched = [n for n in TASKS if fnmatch(n, pattern)]
+    return matched if matched and all(TASKS[n].organ_task for n in matched) else []
 
 
 @app.command()
@@ -607,7 +734,16 @@ def table(
         update.write_text(update_generated(update.read_text()))
         logger.success(f"Updated the generated tables of {update}")
         return
-    kind = "design-within" if within else "design"
+    # Patterns that select organ tasks alone get the multiclass grid (they have no centres,
+    # so --within refuses them); broader ones (``*_official``) are fine, the design grids
+    # skip organ tasks.
+    organ = {p: _organ_tasks_only(p) for p in tasks or []}
+    if within:
+        refuse_organ_tasks(
+            *(n for names in organ.values() for n in names), what="within-centre AUROC"
+        )
+    organ_only = bool(tasks) and all(organ.values())
+    kind = "multiclass" if organ_only else "design-within" if within else "design"
     typer.echo(render_block(" ".join([kind, *(tasks or [])])))
 
 

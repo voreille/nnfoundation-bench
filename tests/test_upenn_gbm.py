@@ -24,10 +24,11 @@ def test_study_id_is_the_preoperative_scan():
     assert study_id("UPENN_UPENN-GBM-00002") == "UPENN-GBM-00002_11"
 
 
-def test_one_year_label_time_event_age_and_mask_source():
+def test_survival_label_time_event_age_and_mask_source():
     labels = survival_labels(OUTCOME, CLINICAL, SOURCES)
     assert labels["case_id"].tolist() == ["UPENN-GBM-00001_11", "UPENN-GBM-00002_11"]
-    assert labels["label"].tolist() == [1, 0]  # 600 d >= 1 year, 364 d < 1 year
+    assert labels["label"].tolist() == labels["event"].tolist()  # survival-only (D46)
+    assert labels["stratum"].tolist() == ["os1y_1", "os1y_0"]  # 600 d >= 1 year, 364 d not
     assert labels["time"].tolist() == [600, 364] and labels["event"].tolist() == [1, 1]
     assert labels["age"].tolist() == [52, 61]  # pre-operative row, not the follow-up
     assert labels["mask_source"].tolist() == ["automatic", "expert"]

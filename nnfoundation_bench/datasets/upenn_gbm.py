@@ -82,22 +82,24 @@ def survival_labels(
 ) -> pd.DataFrame:
     """One row per patient of the outcome file (its pre-operative study).
 
-    ``label`` = survived at least one year (``time >= 365`` days); ASSUMPTION, our binary
-    view of the survival task so the AUROC probes apply. ``time`` (days) and ``event``
-    (1 = death) are kept for the Cox probes (C-index, D32). Every patient in the file died,
-    so there is no censoring; patients alive at last follow-up are not in the file.
-    ``age`` comes from the pre-operative clinical row. ``mask_source`` says which ROI mask
-    the case uses. Single centre: no ``group``.
+    A survival-only task (D27, D46): ``time`` (days) and ``event`` (1 = death), ``label`` =
+    ``event``, so every probe is a ridge Cox model scored by the C-index. Every patient in
+    the file died, so there is no censoring (patients alive at last follow-up are not in
+    the file) and ``label`` is 1 for all: the splits stratify on ``stratum`` = survived at
+    least one year (``time >= 365`` days), the former binary label (D31), so they stay
+    as they were. ``age`` comes from the pre-operative clinical row. ``mask_source`` says
+    which ROI mask the case uses. Single centre: no ``group``.
     """
     preop = clinical[clinical["Time_since_baseline_preop"].astype(str) == "0"]
     age = preop.drop_duplicates("PatientID").set_index("PatientID")["age"]
     labels = pd.DataFrame(
         {
             "case_id": outcome["PatientID"].map(study_id),
-            "label": (outcome["Time"] >= ONE_YEAR_DAYS).astype(int),
+            "label": outcome["Event"].astype(int),
             "time": outcome["Time"].astype(float),
             "event": outcome["Event"].astype(int),
             "age": pd.to_numeric(outcome["PatientID"].map(age), errors="coerce"),
+            "stratum": "os1y_" + (outcome["Time"] >= ONE_YEAR_DAYS).astype(int).astype(str),
         }
     )
     labels["mask_source"] = labels["case_id"].map(mask_sources)
@@ -119,8 +121,8 @@ def make_task(sequence: str) -> ClassificationTask:
         name=f"upenn_os_{suffix}",
         source=SOURCE,
         description=f"UPENN-GBM pre-operative MR, {description} ({sequence}), crop around the "
-        "whole tumour, target: overall survival >= 1 year (time/event kept for C-index)",
-        target="os_1year",
+        "whole tumour, target: overall survival (Cox, C-index)",
+        target="overall_survival",
         roi="whole tumour (expert-corrected mask, else automatic; labels 1+2+4)",
         modality="MR",
         download=download,

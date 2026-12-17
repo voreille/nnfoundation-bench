@@ -12,7 +12,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 
 **Target: HECKTOR HPV classification at AUROC ≥ 0.99.**
 
-## Current status (2026-11-26)
+## Current status (2026-12-16)
 
 | Task | Data | Pipeline | Results |
 |------|------|----------|---------|
@@ -24,8 +24,9 @@ as input channels, ROI handling, and how to pool features within a ROI.
 | `stoic_severe`, `stoic_covid` | 2000 scans | both prepared: 2000 cases, no failures; `stoic_covid` links the crops, features and radiomics of `stoic_severe` | frozen probes and radiomics done for both |
 | `hecktor2022_rfs_ct`, `hecktor2022_rfs_pet` | HECKTOR 2022 train + test on the NAS, all checked: 827 patients with RFS, 174 relapses, 9 centres | preprocessing smoke-tested on 5 cases (PET and CT crops on the same grid, labels 1/2 kept); Cox probe, C-index and per-ROI poolings written and smoke-tested on 30 cases (D27); `_official` variants registered (D37); prepare to run on the host | none yet |
 | `rsna_spine_fracture` | 2019 studies unpacked on the NAS, checked (961 positive) | prepare on the host stopped at 1792 of 2019 (tmux session killed 2026-11-18 08:13); rerun resumes | none yet |
-| `upenn_os_*` (4 sequences) | 452 patients on the NAS (`UPENN_GBM`) + OS labels placed by hand (`GBM-UPENN-OS`), all 4 sequences, a mask for each (145 expert) | all 4 prepared on the host: 452 cases, 226 survived 1 year, no failures, no missing ROI; identical labels and splits (D31) | probes, radiomics, age reference, Cox / C-index (D32), fusion (`upenn_os_fused`) done |
-| `hecktor22_rfs_pet`, `hecktor22_rfs_ct` | HECKTOR 2022 challenge on the NAS (training + test with ground truth, `data/raw/HECKTOR2022/`), 827 patients with RFS, all CT, PET and masks present | labels checked on real data (714 labelled, 692 with GTVp); prepare both prepared on the host: 692 cases, 134 positive, 22 without GTVp excluded, no failures; identical labels and splits (D34) | probes, radiomics, age / age+HPV / centre references, Cox / C-index done; official challenge split (`_official`, D37) done |
+| `upenn_os_*` (4 sequences) | 452 patients on the NAS (`UPENN_GBM`) + OS labels placed by hand (`GBM-UPENN-OS`), all 4 sequences, a mask for each (145 expert) | all 4 prepared on the host: 452 cases, 226 survived 1 year, no failures, no missing ROI; identical labels and splits (D31) | probes, radiomics, age reference, Cox / C-index (D32), fusion (`upenn_os_fused`) done. Survival-only since D46 (C-index only, splits unchanged): rerun done 2026-12-11, CT-FM (G1-G6) included |
+| `hecktor22_rfs_pet`, `hecktor22_rfs_ct` | HECKTOR 2022 challenge on the NAS (training + test with ground truth, `data/raw/HECKTOR2022/`), 827 patients with RFS, all CT, PET and masks present | survival-only since D46: re-prepared on the host 2026-12-11, 795 cases with a GTVp (169 events), 32 without GTVp excluded, no failures; identical labels and splits | probes, radiomics, CT-FM (G1-G6), references, centre blends and PET + CT fusion rerun (Cox, C-index), random and official splits (2026-12-11 / 2026-12-16) |
+| `totalseg_ct_organs`, `totalseg_mri_organs` (+ `_official`) | TotalSegmentator CT v2.0.1 (1228 scans) / MRI v2.0.0 (616) on the NAS, linked in the shared data root | both prepared on the host: CT 70,976 (scan, organ) samples, 98 classes; MRI 8,858 samples, 50 classes; no failures (D43); 2D slice encoders and radiomics on physical-unit organ crops (D44), CT-FM (D45) | frozen probes F1-F3, radiomics R1, Curia-2 (C7-C9) and CT-FM (G1-G6) done on both, DINOv2 (B1-B3, B8) on MRI; 5 folds and official split |
 | `brats_gbm_*` (4 sequences) | 1809 scans on the NAS, 1621 with seg; metadata xlsx read | all 4 prepared on the host: 632 cases, 384 GBM, no failures, no missing ROI; identical labels and splits (D28) | probes, radiomics, site and age references, fusion (`brats_gbm_fused`) done |
 
 Next steps:
@@ -33,18 +34,15 @@ Next steps:
    phases.
 2. BraTS: age references and fusion done. Next: a generated age-and-site stratified AUROC
    (see Results) and age-adjusted probes (D29 open).
-3. UPENN survival: probes, Cox, fusion and image + age blends (D36) done; the images add
-   little over age (C-index 0.629 vs 0.619).
-4. HECKTOR 2022, our 2-year variant `hecktor22_rfs_*` (D34): probes, Cox, within-centre
-   C-index (D35), image + covariate blends (D36) and PET + CT fusion done.
-   Official challenge split (D37) done: ViT 0.678-0.690 single, 0.683-0.691 PET + CT fused;
-   radiomics level with it (0.662-0.667). Next: bootstrap CI on the single test set.
+3. **Survival tasks, C-index only (D46):** done. Host rerun 2026-12-11 (CT-FM and the
+   age+HPV+centre reference on HECKTOR22 2026-12-16), tables regenerated 2026-12-16.
+4. HECKTOR 2022, our variant `hecktor22_rfs_*`: bootstrap CI on the single official test set.
 5. HECKTOR 2022 RFS (D26, D27): code done. On the host, in this order (an `_official`
    task needs its parent prepared; it reuses the parent's features):
    `prepare hecktor2022_rfs_ct`, `prepare hecktor2022_rfs_pet`, `run_probes.sh` on both,
    then `prepare` and `run_probes.sh` on `hecktor2022_rfs_<pet|ct>_official` (D37).
    Next: PET + CT late fusion (M2-M4, `nnfb-features fuse`). Compare with the 2-year
-   variant `hecktor22_rfs_*` (centre alone C-index 0.613).
+   variant `hecktor22_rfs_*` (centre alone C-index 0.620).
 6. RSNA: resume `prepare rsna_spine_fracture`, then `RADIOMICS="original"
    scripts/run_probes.sh rsna_spine_fracture`.
 7. Fine-tuning baseline with glovita: `FOLDS=0 scripts/run_benchmark.sh hecktor_hpv_pet_gtvp`
@@ -53,33 +51,57 @@ Next steps:
    the FOV sweep.
 9. LLD-MMRI late fusion over the phases (M2-M4, D14, D15, D30): `nnfb-features fuse` is ready.
 10. KiTS Liver full run (background, paper reproduction).
-11. MRNet: prepare and run `mrnet_abnormal_sagittal` first (closest to the paper's
+11. TotalSegmentator organ recognition (D43): frozen probes done (ViT ROI pooling 0.93 CT /
+   0.89 MRI balanced accuracy). Next: per-class confusion (which organs the CNN mixes up),
+   then fine-tuning if we want the Curia-2 comparison beyond probes.
+   2D slice encoders and radiomics (D44, rows B, C, R1): code done. On lxbelwahoo, smoke
+   test first on a 2-scan copy of the task, then e.g.
+   `MODELS="curia2 dinov2" scripts/run_probes.sh totalseg_mri_organs` (radiomics runs by
+   default). CT is ~71k samples: 7-14 h per slice encoder, so pick models.
+12. MRNet: prepare and run `mrnet_abnormal_sagittal` first (closest to the paper's
    "pathology"). Each task needs about 12 GB in `data/processed`. See D12.
-12. 2D baseline DINOv2 slice by slice (B1-B6, D38, branch `dinov2-2d-baseline`): code
+13. 2D baseline DINOv2 slice by slice (B1-B6, D38, branch `dinov2-2d-baseline`): code
    done, smoke-tested on 3 HECKTOR HPV cases (0.7 s per case axial, 1.1 s with 3 planes,
    2.4 GB GPU). On the host, for a prepared task:
    `MODELS="dinov2 dinov2_3p" RADIOMICS="" scripts/run_probes.sh <task>`.
    Then DINOv3 (B7) once the gated weights are granted.
-13. Curia / Curia-2 (C1-C12, D40): code done, weights downloaded, smoke-tested on 3 cases
+14. Curia / Curia-2 (C1-C12, D40): code done, weights downloaded, smoke-tested on 3 cases
    each of LLD-MMRI delay (MR), STOIC (CT) and HECKTOR HPV (PET): 0.2 s per case axial,
    0.3-0.4 s with 3 planes, ~1.1 GB GPU. On the host, for a prepared task:
    `MODELS="curia curia_3p curia2 curia2_3p" RADIOMICS="" scripts/run_probes.sh <task>`.
-14. `kits_malignant` (D41), Curia's kidney tumour malignancy task: code done, smoke-tested on
+15. `kits_malignant` (D41), Curia's kidney tumour malignancy task: code done, smoke-tested on
    the 2 local KiTS cases. On the host (images 42 GB, masks 0.1 GB, shared with `kits_liver`):
    `uv run nnfb-data download kits_malignant && uv run nnfb-data prepare kits_malignant`,
    then `MODELS="cnn vit" scripts/run_probes.sh kits_malignant` and
    `MODELS="dinov2 dinov2_3p curia curia_3p curia2 curia2_3p" RADIOMICS="" scripts/run_probes.sh kits_malignant`.
-15. Curia at 512 px (C13-C18, D42): code done, smoke-tested on 3 delay cases (0.3-0.4 s
+16. Curia at 512 px (C13-C18, D42): code done, smoke-tested on 3 delay cases (0.3-0.4 s
    per case, 2.4 GB GPU). On the host, after the current Curia loop:
    `MODELS="curia_512 curia2_512" RADIOMICS="" scripts/run_probes.sh <task>`.
-16. Light fine-tuning (D43): nnFoundation = T1 (paper recipe, glovita), started on the host
-   2026-11-26 15:39 (`lld_mmri_malignant_delay`, ViT, fold 0). Slice encoders:
+17. CT-FM, a second 3D foundation model (G1-G6, D45, #7): checked against `lighter_zoo`
+   (identical maps) and run on lxbelwahoo on every prepared task except `stoic_covid` and
+   the HECKTOR 2022 `hecktor2022_rfs_*` tasks (not prepared). Below the nnFoundation ViT
+   except on HECKTOR HPV and the within-centre RFS on CT (log 2026-12-02). Next: the G rows of the binary-task blocks need Valentin's
+   F / R / B / C results in the same `outputs/results/` before those blocks are regenerated;
+   `stoic_covid` needs `nnfb-data prepare stoic_covid` again in the shared data root (its
+   crop links are missing there), then `MODELS="ctfm ctfm_native" RADIOMICS=""
+   scripts/run_probes.sh stoic_covid`. Organ CT extraction is CPU-bound (GPUs near 0 %):
+   a `--shard i/n` option for `extract` would cut the ~10 h if more organ runs come.
+18. FOMO25, a brain-MRI foundation model (H1-H24, D47, #10): the 16 MR tasks are done
+   (2026-12-17, log; BraTS and UPENN blocks regenerated). Left: the MRI organ task, on
+   lxbelwahoo `MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh totalseg_mri_organs`,
+   then the same for `totalseg_mri_organs_official`. The LLD-MMRI block still lacks the G and H
+   rows: it needs a workspace that holds both the F rows and lxbelwahoo's G/H results.
+19. Light fine-tuning (D48): nnFoundation = T1 (paper recipe, glovita), fold 0 on
+   `lld_mmri_malignant_delay` done (test 0.818, ~50 h). Slice encoders:
    `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling cls_attention|roi_attention [--head-only]`
-   (rows L1-L9), smoke-tested here on 6 cases per split. Next: timing on the host, then
-   all folds on `lld_mmri_malignant_delay`.
+   (rows L1-L9): DINOv2 L1-L3 done on `lld_mmri_malignant_delay` (log 2026-11-27).
+   Next: Curia / Curia-2 (L4-L9), a harder phase, more T1 folds (`--epochs 20 --tag ep20`).
 
 ## Backlog
 
+- **Cap the samples per class for the organ probes** (D43): CT has ~45k train samples x 98
+  classes, ribs and vertebrae dominate. *Trigger:* `nnfb-features probe totalseg_ct_organs`
+  too slow on the host.
 - **Age-and-site stratified AUROC as a generated table** (pairs from the same centre and age
   band, like D24 with a finer group). On BraTS it separated the age shortcut from tumour
   signal (Results). *Trigger:* another task with an `age` column, or reporting BraTS.
@@ -221,7 +243,18 @@ runs stay in the per-task runs tables).
 | C10-C12 | Radiology 2D, 3 planes | C4-C6 with Curia-2 | `curia2_3p_frozen_<pooling>_<p>` | as C4-C6 | ready (weights gated) |
 | C13-C15 | Radiology 2D, 512 px | C1-C3 with axial slices at 512 px (0.375 mm, 32 x 32 tokens of 6 mm; D42) | `curia_512_frozen_<pooling>_<p>` | as C1-C3 | ready |
 | C16-C18 | Radiology 2D, 512 px | C7-C9 (Curia-2) at 512 px (D42) | `curia2_512_frozen_<pooling>_<p>` | as C1-C3 | ready |
-| L1 | Light fine-tuning (2D) | DINOv2 + LoRA (rank 8 on attention and patch embedding), attention over the slices' CLS tokens, linear head; AnyMC3D recipe, per task, 16 random slices per training step, every slice at test (D43) | `dinov2_lora_cls_attention_k16` | all | ready |
+| G1 | 3D CT foundation model | CT-FM (frozen, MONAI SegResEncoder, contrastive pre-training on 148k CTs), the 192³ crop at 1 mm windowed to [0, 1] (CT -1024 to 2048 HU, PET SUV 0-20, MR percentiles), map (512, 12, 12, 12); whole crop (D45); one value per cell | `ctfm_frozen_mean_<p>` | all but organ tasks | ready |
+| G2 | 3D CT foundation model | G1, mean over the ROI | `ctfm_frozen_roi_mean_<p>` | MRNet n/a | ready |
+| G3 | 3D CT foundation model | G1, mean over the ROI + 10 mm | `ctfm_frozen_roi_margin_mean_<p>` | MRNet n/a | ready |
+| G4-G6 | 3D CT foundation model, native input | G1-G3 on CT-FM's pre-training patch: central 72 x 128 x 128 mm of the crop at 3 x 1 x 1 mm (24 x 128 x 128), map (512, 2, 8, 8) (D45) | `ctfm_native_frozen_<pooling>_<p>` | as G1-G3 | ready |
+| H1 | 3D brain-MRI foundation model | FOMO25 (frozen U-Net encoder of a multi-modal VAE, pre-trained on ~60k brain MRIs), the 192³ crop in MR units scaled to [0, 1] (clip at the foreground 99th percentile), fed as RAS; bottleneck map (512, 12, 12, 12); whole crop (D47); one value per cell | `fomo25_frozen_mean_<p>` | MR tasks only | done (MR tasks; organ task pending) |
+| H2 | 3D brain-MRI foundation model | H1, mean over the ROI | `fomo25_frozen_roi_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks; organ task pending) |
+| H3 | 3D brain-MRI foundation model | H1, mean over the ROI + 10 mm | `fomo25_frozen_roi_margin_mean_<p>` | MR tasks, MRNet n/a | done (MR tasks; organ task pending) |
+| H4-H6 | 3D brain-MRI foundation model, native input | H1-H3 on FOMO25's pre-training patch, the central 64³ of the crop, map (512, 4, 4, 4) | `fomo25_native_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| H7-H12 | FOMO25 `mu_shared` | H1-H6 with the sequence-invariant code: all 5 stages pooled to the bottleneck grid, 1x1 conv 992 -> 256 | `fomo25_shared[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| H13-H18 | FOMO25 `mu_modality` | H1-H6 with the contrast code (256 channels), a control: should score below `mu_shared` | `fomo25_modality[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| H19-H24 | FOMO25 latent | H1-H6 with `[mu_shared, mu_modality]` (512 channels), the decoder's input | `fomo25_latent[_native]_frozen_<pooling>_<p>` | as H1-H3 | done (MR tasks; organ task pending) |
+| L1 | Light fine-tuning (2D) | DINOv2 + LoRA (rank 8 on attention and patch embedding), attention over the slices' CLS tokens, linear head; AnyMC3D recipe, per task, 16 random slices per training step, every slice at test (D48) | `dinov2_lora_cls_attention_k16` | all | ready |
 | L2 | Light fine-tuning (2D) | L1 with attention over the ROI patch tokens (log ROI fraction added to the logits; constant query = B2) | `dinov2_lora_roi_attention_k16` | MRNet n/a | ready |
 | L3 | Light fine-tuning (2D) | L2 with a frozen backbone (task query and head only) | `dinov2_head_roi_attention_k16` | MRNet n/a | ready |
 | L4-L6 | Light fine-tuning (2D) | L1-L3 with Curia (L6: Curia's own recipe, frozen backbone + attention head) | `curia_<lora\|head>_<pooling>_k16` | as L1-L3 | ready |
@@ -297,6 +330,11 @@ LLD-MMRI, one column per MR phase (task `lld_mmri_malignant_<phase>`):
 | ref | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 <!-- end generated -->
 
+The CT-FM (G) and FOMO25 (H) results for LLD-MMRI live on lxbelwahoo, which lacks the F rows,
+so this block is not regenerated yet (next step 18). From them: FOMO25 0.51-0.73 (best
+`fomo25_latent` ROI mean on T2, 0.729 ± 0.024), CT-FM 0.57-0.71, both below ViT F2 on every
+phase (log, 2026-12-17).
+
 BraTS 2024 glioma, one column per MR sequence (task `brats_gbm_<seq>`), GBM vs
 astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 
@@ -309,6 +347,36 @@ astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 | T1 | - / - | - / - | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - | - / - | - / - |
 | R1 | - | 0.778 ± 0.046 | 0.756 ± 0.018 | 0.756 ± 0.020 | 0.759 ± 0.018 |
+| G1 | - | 0.824 ± 0.022 | 0.826 ± 0.016 | 0.813 ± 0.021 | 0.800 ± 0.018 |
+| G2 | - | 0.767 ± 0.021 | 0.730 ± 0.034 | 0.756 ± 0.029 | 0.700 ± 0.021 |
+| G3 | - | 0.770 ± 0.023 | 0.748 ± 0.017 | 0.773 ± 0.028 | 0.734 ± 0.019 |
+| G4 | - | 0.746 ± 0.025 | 0.729 ± 0.026 | 0.750 ± 0.030 | 0.729 ± 0.020 |
+| G5 | - | 0.742 ± 0.039 | 0.714 ± 0.013 | 0.711 ± 0.022 | 0.709 ± 0.032 |
+| G6 | - | 0.745 ± 0.029 | 0.738 ± 0.024 | 0.716 ± 0.031 | 0.725 ± 0.033 |
+| H1 | - | 0.725 ± 0.035 | 0.760 ± 0.018 | 0.757 ± 0.024 | 0.713 ± 0.014 |
+| H2 | - | 0.778 ± 0.035 | 0.731 ± 0.025 | 0.776 ± 0.014 | 0.729 ± 0.022 |
+| H3 | - | 0.792 ± 0.025 | 0.752 ± 0.044 | 0.781 ± 0.017 | 0.734 ± 0.044 |
+| H4 | - | 0.642 ± 0.023 | 0.616 ± 0.026 | 0.625 ± 0.041 | 0.631 ± 0.024 |
+| H5 | - | 0.651 ± 0.038 | 0.618 ± 0.009 | 0.669 ± 0.006 | 0.600 ± 0.016 |
+| H6 | - | 0.712 ± 0.012 | 0.673 ± 0.029 | 0.695 ± 0.028 | 0.650 ± 0.049 |
+| H7 | - | 0.804 ± 0.019 | 0.806 ± 0.013 | 0.800 ± 0.013 | 0.804 ± 0.028 |
+| H8 | - | 0.806 ± 0.028 | 0.763 ± 0.025 | 0.801 ± 0.022 | 0.744 ± 0.049 |
+| H9 | - | 0.809 ± 0.015 | 0.800 ± 0.014 | 0.793 ± 0.035 | 0.780 ± 0.039 |
+| H10 | - | 0.743 ± 0.028 | 0.700 ± 0.019 | 0.698 ± 0.015 | 0.632 ± 0.026 |
+| H11 | - | 0.728 ± 0.013 | 0.654 ± 0.022 | 0.686 ± 0.012 | 0.693 ± 0.029 |
+| H12 | - | 0.741 ± 0.025 | 0.680 ± 0.023 | 0.680 ± 0.014 | 0.699 ± 0.018 |
+| H13 | - | 0.775 ± 0.023 | 0.793 ± 0.015 | 0.814 ± 0.033 | 0.774 ± 0.016 |
+| H14 | - | 0.801 ± 0.017 | 0.816 ± 0.010 | 0.793 ± 0.024 | 0.729 ± 0.035 |
+| H15 | - | 0.819 ± 0.009 | 0.811 ± 0.032 | 0.808 ± 0.021 | 0.783 ± 0.027 |
+| H16 | - | 0.777 ± 0.010 | 0.751 ± 0.010 | 0.685 ± 0.034 | 0.676 ± 0.017 |
+| H17 | - | 0.758 ± 0.029 | 0.669 ± 0.027 | 0.723 ± 0.013 | 0.671 ± 0.013 |
+| H18 | - | 0.756 ± 0.027 | 0.707 ± 0.015 | 0.691 ± 0.016 | 0.683 ± 0.027 |
+| H19 | - | 0.795 ± 0.010 | 0.808 ± 0.018 | 0.813 ± 0.030 | 0.798 ± 0.019 |
+| H20 | - | 0.820 ± 0.018 | 0.789 ± 0.031 | 0.804 ± 0.017 | 0.753 ± 0.037 |
+| H21 | - | 0.817 ± 0.012 | 0.806 ± 0.030 | 0.805 ± 0.033 | 0.792 ± 0.027 |
+| H22 | - | 0.756 ± 0.013 | 0.734 ± 0.008 | 0.700 ± 0.025 | 0.646 ± 0.013 |
+| H23 | - | 0.734 ± 0.022 | 0.664 ± 0.025 | 0.704 ± 0.007 | 0.673 ± 0.032 |
+| H24 | - | 0.750 ± 0.030 | 0.695 ± 0.027 | 0.672 ± 0.028 | 0.690 ± 0.020 |
 | M2 | 0.749 ± 0.007 / 0.864 ± 0.013 | - / - | - / - | - / - | - / - |
 | M3 | 0.710 ± 0.044 / 0.851 ± 0.011 | - / - | - / - | - / - | - / - |
 | M4 | 0.747 ± 0.027 / 0.854 ± 0.013 | - / - | - / - | - / - | - / - |
@@ -326,6 +394,36 @@ astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 | T1 | - / - | - / - | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - | - / - | - / - |
 | R1 | - | 0.751 ± 0.048 | 0.698 ± 0.015 | 0.714 ± 0.036 | 0.716 ± 0.031 |
+| G1 | - | 0.766 ± 0.024 | 0.767 ± 0.019 | 0.773 ± 0.029 | 0.759 ± 0.019 |
+| G2 | - | 0.740 ± 0.018 | 0.709 ± 0.044 | 0.739 ± 0.027 | 0.695 ± 0.047 |
+| G3 | - | 0.734 ± 0.015 | 0.712 ± 0.022 | 0.758 ± 0.025 | 0.731 ± 0.035 |
+| G4 | - | 0.718 ± 0.038 | 0.706 ± 0.030 | 0.721 ± 0.019 | 0.721 ± 0.016 |
+| G5 | - | 0.734 ± 0.046 | 0.719 ± 0.023 | 0.703 ± 0.033 | 0.710 ± 0.031 |
+| G6 | - | 0.728 ± 0.037 | 0.746 ± 0.026 | 0.702 ± 0.032 | 0.719 ± 0.030 |
+| H1 | - | 0.709 ± 0.041 | 0.738 ± 0.016 | 0.745 ± 0.019 | 0.696 ± 0.027 |
+| H2 | - | 0.755 ± 0.042 | 0.726 ± 0.024 | 0.748 ± 0.014 | 0.710 ± 0.017 |
+| H3 | - | 0.766 ± 0.027 | 0.733 ± 0.050 | 0.762 ± 0.024 | 0.719 ± 0.027 |
+| H4 | - | 0.610 ± 0.022 | 0.608 ± 0.040 | 0.590 ± 0.037 | 0.616 ± 0.024 |
+| H5 | - | 0.656 ± 0.035 | 0.625 ± 0.007 | 0.645 ± 0.010 | 0.589 ± 0.022 |
+| H6 | - | 0.719 ± 0.009 | 0.680 ± 0.018 | 0.670 ± 0.035 | 0.643 ± 0.053 |
+| H7 | - | 0.772 ± 0.031 | 0.760 ± 0.014 | 0.753 ± 0.015 | 0.777 ± 0.034 |
+| H8 | - | 0.777 ± 0.026 | 0.751 ± 0.019 | 0.773 ± 0.026 | 0.731 ± 0.046 |
+| H9 | - | 0.770 ± 0.013 | 0.773 ± 0.013 | 0.753 ± 0.034 | 0.760 ± 0.040 |
+| H10 | - | 0.730 ± 0.029 | 0.663 ± 0.033 | 0.674 ± 0.027 | 0.625 ± 0.026 |
+| H11 | - | 0.720 ± 0.013 | 0.650 ± 0.012 | 0.672 ± 0.022 | 0.696 ± 0.016 |
+| H12 | - | 0.738 ± 0.031 | 0.674 ± 0.025 | 0.669 ± 0.030 | 0.704 ± 0.022 |
+| H13 | - | 0.739 ± 0.023 | 0.755 ± 0.016 | 0.770 ± 0.039 | 0.748 ± 0.019 |
+| H14 | - | 0.777 ± 0.017 | 0.790 ± 0.014 | 0.762 ± 0.030 | 0.711 ± 0.034 |
+| H15 | - | 0.788 ± 0.018 | 0.782 ± 0.032 | 0.772 ± 0.025 | 0.760 ± 0.025 |
+| H16 | - | 0.761 ± 0.019 | 0.722 ± 0.018 | 0.669 ± 0.027 | 0.677 ± 0.026 |
+| H17 | - | 0.750 ± 0.028 | 0.655 ± 0.031 | 0.690 ± 0.011 | 0.661 ± 0.010 |
+| H18 | - | 0.753 ± 0.025 | 0.693 ± 0.023 | 0.663 ± 0.029 | 0.687 ± 0.029 |
+| H19 | - | 0.758 ± 0.014 | 0.763 ± 0.023 | 0.767 ± 0.031 | 0.773 ± 0.028 |
+| H20 | - | 0.794 ± 0.021 | 0.767 ± 0.031 | 0.769 ± 0.025 | 0.737 ± 0.041 |
+| H21 | - | 0.783 ± 0.015 | 0.775 ± 0.026 | 0.766 ± 0.036 | 0.769 ± 0.025 |
+| H22 | - | 0.739 ± 0.022 | 0.700 ± 0.025 | 0.681 ± 0.029 | 0.641 ± 0.021 |
+| H23 | - | 0.726 ± 0.024 | 0.647 ± 0.031 | 0.670 ± 0.013 | 0.674 ± 0.029 |
+| H24 | - | 0.748 ± 0.035 | 0.683 ± 0.019 | 0.654 ± 0.029 | 0.698 ± 0.026 |
 | M2 | 0.724 ± 0.005 / 0.844 ± 0.016 | - / - | - / - | - / - | - / - |
 | M3 | 0.696 ± 0.043 / 0.831 ± 0.014 | - / - | - / - | - / - | - / - |
 | M4 | 0.725 ± 0.025 / 0.837 ± 0.015 | - / - | - / - | - / - | - / - |
@@ -559,10 +657,23 @@ Age and fusion, 2026-11-18:
 
 ### upenn_os_*
 
-452 patients, 226 survived 1 year; 180 train, 46 val, 226 test per split. AUROC
-(1-year OS), then the C-index of the Cox probes (D32), then the fused runs:
+452 patients, 226 survived 1 year; 180 train, 46 val, 226 test per split. **Since D46
+(2026-12-10) a survival-only task: every probe is a ridge Cox model, C-index only.** Splits
+are unchanged, so the single-sequence C-indices equal the earlier `nnfb-cox` ones; the fused
+runs are new as Cox models. Tables: design grid (C-index), image + age per sequence, then
+the fused runs.
 
-Results, 2026-11-19:
+Results, 2026-12-16 (host rerun 2026-12-11, D46):
+- **Nothing beats age alone (0.619 C-index) by more than noise.** Best single image: ViT T2
+  F3 (ROI + 10 mm) 0.623; ViT 0.58-0.62, radiomics 0.52-0.57, CNN 0.52-0.55.
+- **CT-FM (G1-G6) sits between the CNN and the ViT:** 0.525-0.583 (best G2 on T2 0.583,
+  G1 on FLAIR 0.581).
+- **Fusion (Cox, D46):** concat of the four ROI + 10 mm means 0.622, M2 0.615, M3 0.601,
+  M4 (Cox risk stacking) 0.598: level with the best single sequence and with age. Fused
+  radiomics 0.556-0.558, fused CNN 0.52-0.55.
+- **Image + age:** best ViT T2 F3 + age 0.629, most blends 0.58-0.62: no gain over age.
+
+Results, 2026-11-19 (1-year AUROC, before D46; the AUROC tables are gone):
 - **Age alone beats every imaging probe:** 1-year AUROC 0.667, C-index 0.619. The best
   single-sequence ViT is T2 F3 (ROI + 10 mm) at 0.655 AUROC and 0.623 C-index; most ViT runs
   sit at 0.58-0.64 AUROC and 0.58-0.61 C-index. Survival from pre-operative imaging alone is
@@ -582,144 +693,188 @@ Results, 2026-11-19:
   little or nothing to age for survival.
 
 <!-- generated: design upenn_* -->
-| ID | upenn_os_flair | upenn_os_fused | upenn_os_t1 | upenn_os_t1gd | upenn_os_t2 |
+| ID | upenn_os_flair (C-index) | upenn_os_fused (C-index) | upenn_os_t1 (C-index) | upenn_os_t1gd (C-index) | upenn_os_t2 (C-index) |
 |----|---|---|---|---|---|
-| F1 | 0.502 ± 0.038 / 0.619 ± 0.039 | - / - | 0.531 ± 0.026 / 0.630 ± 0.044 | 0.513 ± 0.034 / 0.603 ± 0.032 | 0.547 ± 0.037 / 0.607 ± 0.036 |
-| F2 | 0.501 ± 0.039 / 0.622 ± 0.013 | - / - | 0.532 ± 0.019 / 0.627 ± 0.026 | 0.514 ± 0.032 / 0.581 ± 0.033 | 0.542 ± 0.015 / 0.638 ± 0.037 |
-| F3 | 0.509 ± 0.012 / 0.610 ± 0.023 | - / - | 0.516 ± 0.021 / 0.643 ± 0.022 | 0.515 ± 0.034 / 0.587 ± 0.023 | 0.542 ± 0.010 / 0.655 ± 0.027 |
+| F1 | 0.523 ± 0.009 / 0.588 ± 0.024 | - / - | 0.520 ± 0.025 / 0.589 ± 0.024 | 0.524 ± 0.012 / 0.580 ± 0.017 | 0.554 ± 0.020 / 0.595 ± 0.030 |
+| F2 | 0.521 ± 0.015 / 0.588 ± 0.010 | - / - | 0.549 ± 0.025 / 0.598 ± 0.018 | 0.526 ± 0.005 / 0.587 ± 0.014 | 0.542 ± 0.008 / 0.605 ± 0.029 |
+| F3 | 0.524 ± 0.010 / 0.599 ± 0.008 | - / - | 0.550 ± 0.019 / 0.595 ± 0.022 | 0.519 ± 0.007 / 0.580 ± 0.018 | 0.536 ± 0.009 / 0.623 ± 0.011 |
 | T1 | - / - | - / - | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - | - / - | - / - |
-| R1 | 0.569 ± 0.015 | - | 0.536 ± 0.052 | 0.538 ± 0.026 | 0.623 ± 0.030 |
-| M2 | - / - | 0.516 ± 0.017 / 0.661 ± 0.003 | - / - | - / - | - / - |
-| M3 | - / - | 0.505 ± 0.040 / 0.599 ± 0.027 | - / - | - / - | - / - |
-| M4 | - / - | 0.528 ± 0.011 / 0.629 ± 0.052 | - / - | - / - | - / - |
-| ref-age | 0.667 ± 0.031 | - | 0.667 ± 0.031 | 0.667 ± 0.031 | 0.667 ± 0.031 |
+| R1 | 0.544 ± 0.021 | - | 0.519 ± 0.027 | 0.527 ± 0.021 | 0.567 ± 0.013 |
+| G1 | 0.581 ± 0.024 | - | 0.569 ± 0.007 | 0.539 ± 0.023 | 0.549 ± 0.016 |
+| G2 | 0.552 ± 0.019 | - | 0.559 ± 0.030 | 0.554 ± 0.028 | 0.583 ± 0.016 |
+| G3 | 0.551 ± 0.022 | - | 0.555 ± 0.021 | 0.545 ± 0.016 | 0.570 ± 0.011 |
+| G4 | 0.556 ± 0.025 | - | 0.554 ± 0.017 | 0.525 ± 0.021 | 0.540 ± 0.022 |
+| G5 | 0.543 ± 0.025 | - | 0.555 ± 0.028 | 0.536 ± 0.034 | 0.541 ± 0.025 |
+| G6 | 0.546 ± 0.023 | - | 0.561 ± 0.024 | 0.538 ± 0.039 | 0.548 ± 0.018 |
+| H1 | 0.537 ± 0.030 | - | 0.534 ± 0.015 | 0.562 ± 0.023 | 0.551 ± 0.032 |
+| H2 | 0.540 ± 0.017 | - | 0.549 ± 0.041 | 0.548 ± 0.042 | 0.560 ± 0.035 |
+| H3 | 0.537 ± 0.033 | - | 0.535 ± 0.026 | 0.570 ± 0.011 | 0.561 ± 0.011 |
+| H4 | 0.509 ± 0.012 | - | 0.506 ± 0.025 | 0.490 ± 0.027 | 0.541 ± 0.011 |
+| H5 | 0.496 ± 0.012 | - | 0.504 ± 0.027 | 0.500 ± 0.014 | 0.528 ± 0.019 |
+| H6 | 0.513 ± 0.010 | - | 0.508 ± 0.024 | 0.519 ± 0.023 | 0.520 ± 0.011 |
+| H7 | 0.547 ± 0.026 | - | 0.565 ± 0.016 | 0.584 ± 0.027 | 0.570 ± 0.028 |
+| H8 | 0.535 ± 0.028 | - | 0.566 ± 0.021 | 0.552 ± 0.025 | 0.562 ± 0.038 |
+| H9 | 0.560 ± 0.024 | - | 0.592 ± 0.017 | 0.561 ± 0.019 | 0.579 ± 0.026 |
+| H10 | 0.555 ± 0.008 | - | 0.533 ± 0.022 | 0.549 ± 0.016 | 0.552 ± 0.017 |
+| H11 | 0.529 ± 0.014 | - | 0.536 ± 0.030 | 0.508 ± 0.015 | 0.572 ± 0.034 |
+| H12 | 0.551 ± 0.027 | - | 0.552 ± 0.018 | 0.515 ± 0.029 | 0.560 ± 0.019 |
+| H13 | 0.569 ± 0.016 | - | 0.552 ± 0.023 | 0.572 ± 0.014 | 0.560 ± 0.023 |
+| H14 | 0.535 ± 0.012 | - | 0.577 ± 0.009 | 0.565 ± 0.017 | 0.571 ± 0.021 |
+| H15 | 0.552 ± 0.025 | - | 0.599 ± 0.018 | 0.570 ± 0.014 | 0.562 ± 0.029 |
+| H16 | 0.524 ± 0.024 | - | 0.534 ± 0.033 | 0.555 ± 0.017 | 0.539 ± 0.036 |
+| H17 | 0.527 ± 0.021 | - | 0.521 ± 0.020 | 0.503 ± 0.052 | 0.566 ± 0.026 |
+| H18 | 0.529 ± 0.014 | - | 0.525 ± 0.028 | 0.544 ± 0.014 | 0.566 ± 0.029 |
+| H19 | 0.558 ± 0.021 | - | 0.556 ± 0.019 | 0.572 ± 0.029 | 0.566 ± 0.021 |
+| H20 | 0.540 ± 0.022 | - | 0.578 ± 0.011 | 0.565 ± 0.024 | 0.564 ± 0.023 |
+| H21 | 0.573 ± 0.026 | - | 0.607 ± 0.010 | 0.558 ± 0.043 | 0.571 ± 0.025 |
+| H22 | 0.534 ± 0.018 | - | 0.536 ± 0.030 | 0.542 ± 0.014 | 0.541 ± 0.032 |
+| H23 | 0.525 ± 0.013 | - | 0.529 ± 0.032 | 0.518 ± 0.014 | 0.583 ± 0.016 |
+| H24 | 0.540 ± 0.023 | - | 0.535 ± 0.019 | 0.540 ± 0.022 | 0.561 ± 0.024 |
+| M2 | - / - | 0.534 ± 0.007 / 0.615 ± 0.016 | - / - | - / - | - / - |
+| M3 | - / - | 0.531 ± 0.010 / 0.601 ± 0.014 | - / - | - / - | - / - |
+| M4 | - / - | 0.534 ± 0.018 / 0.598 ± 0.030 | - / - | - / - | - / - |
+| ref-age | 0.619 ± 0.019 | - | 0.619 ± 0.019 | 0.619 ± 0.019 | 0.619 ± 0.019 |
 | ref | n/a | n/a | n/a | n/a | n/a |
-<!-- end generated -->
-
-<!-- generated: cindex upenn_* -->
-| ID | upenn_os_flair | upenn_os_t1 | upenn_os_t1gd | upenn_os_t2 |
-|----|---|---|---|---|
-| F1 | 0.523 ± 0.009 / 0.588 ± 0.024 | 0.520 ± 0.025 / 0.589 ± 0.024 | 0.524 ± 0.012 / 0.580 ± 0.017 | 0.554 ± 0.020 / 0.595 ± 0.030 |
-| F2 | 0.521 ± 0.015 / 0.588 ± 0.010 | 0.549 ± 0.025 / 0.598 ± 0.018 | 0.526 ± 0.005 / 0.587 ± 0.014 | 0.542 ± 0.008 / 0.605 ± 0.029 |
-| F3 | 0.524 ± 0.010 / 0.599 ± 0.008 | 0.550 ± 0.019 / 0.595 ± 0.022 | 0.519 ± 0.007 / 0.580 ± 0.018 | 0.536 ± 0.009 / 0.623 ± 0.011 |
-| R1 | 0.544 ± 0.021 | 0.519 ± 0.027 | 0.527 ± 0.021 | 0.567 ± 0.013 |
-| ref-age | 0.619 ± 0.019 | 0.619 ± 0.019 | 0.619 ± 0.019 | 0.619 ± 0.019 |
 <!-- end generated -->
 
 Image + age (D36), one table per sequence:
 
 <!-- generated: adjusted upenn_os_t1 -->
-| Run | AUROC | C-index |
-|---|---|---|
-| `covariates_age` | 0.667 ± 0.031 | 0.619 ± 0.019 |
-| `cnn_frozen_mean` | 0.531 ± 0.026 | 0.520 ± 0.025 |
-| `cnn_frozen_mean_plus_age` | 0.653 ± 0.036 | 0.589 ± 0.038 |
-| `cnn_frozen_roi_margin_mean` | 0.516 ± 0.021 | 0.550 ± 0.019 |
-| `cnn_frozen_roi_margin_mean_plus_age` | 0.639 ± 0.025 | 0.595 ± 0.033 |
-| `cnn_frozen_roi_mean` | 0.532 ± 0.019 | 0.549 ± 0.025 |
-| `cnn_frozen_roi_mean_plus_age` | 0.654 ± 0.038 | 0.596 ± 0.041 |
-| `radiomics_original` | 0.536 ± 0.052 | 0.519 ± 0.027 |
-| `radiomics_original_plus_age` | 0.643 ± 0.053 | 0.581 ± 0.045 |
-| `vit_frozen_mean` | 0.630 ± 0.044 | 0.589 ± 0.024 |
-| `vit_frozen_mean_plus_age` | 0.673 ± 0.032 | 0.603 ± 0.013 |
-| `vit_frozen_roi_margin_mean` | 0.643 ± 0.022 | 0.595 ± 0.022 |
-| `vit_frozen_roi_margin_mean_plus_age` | 0.678 ± 0.028 | 0.616 ± 0.018 |
-| `vit_frozen_roi_mean` | 0.627 ± 0.026 | 0.598 ± 0.018 |
-| `vit_frozen_roi_mean_plus_age` | 0.666 ± 0.016 | 0.607 ± 0.023 |
+| Run | C-index |
+|---|---|
+| `covariates_age` | 0.619 ± 0.019 |
+| `cnn_frozen_mean` | 0.520 ± 0.025 |
+| `cnn_frozen_mean_plus_age` | 0.589 ± 0.038 |
+| `cnn_frozen_roi_margin_mean` | 0.550 ± 0.019 |
+| `cnn_frozen_roi_margin_mean_plus_age` | 0.595 ± 0.033 |
+| `cnn_frozen_roi_mean` | 0.549 ± 0.025 |
+| `cnn_frozen_roi_mean_plus_age` | 0.596 ± 0.041 |
+| `radiomics_original` | 0.519 ± 0.027 |
+| `radiomics_original_plus_age` | 0.581 ± 0.045 |
+| `vit_frozen_mean` | 0.589 ± 0.024 |
+| `vit_frozen_mean_plus_age` | 0.603 ± 0.013 |
+| `vit_frozen_roi_margin_mean` | 0.595 ± 0.022 |
+| `vit_frozen_roi_margin_mean_plus_age` | 0.616 ± 0.018 |
+| `vit_frozen_roi_mean` | 0.598 ± 0.018 |
+| `vit_frozen_roi_mean_plus_age` | 0.607 ± 0.023 |
 <!-- end generated -->
 
 <!-- generated: adjusted upenn_os_t1gd -->
-| Run | AUROC | C-index |
-|---|---|---|
-| `covariates_age` | 0.667 ± 0.031 | 0.619 ± 0.019 |
-| `cnn_frozen_mean` | 0.513 ± 0.034 | 0.524 ± 0.012 |
-| `cnn_frozen_mean_plus_age` | 0.634 ± 0.030 | 0.604 ± 0.020 |
-| `cnn_frozen_roi_margin_mean` | 0.515 ± 0.034 | 0.519 ± 0.007 |
-| `cnn_frozen_roi_margin_mean_plus_age` | 0.638 ± 0.055 | 0.568 ± 0.045 |
-| `cnn_frozen_roi_mean` | 0.514 ± 0.032 | 0.526 ± 0.005 |
-| `cnn_frozen_roi_mean_plus_age` | 0.625 ± 0.066 | 0.583 ± 0.037 |
-| `radiomics_original` | 0.538 ± 0.026 | 0.527 ± 0.021 |
-| `radiomics_original_plus_age` | 0.659 ± 0.040 | 0.586 ± 0.051 |
-| `vit_frozen_mean` | 0.603 ± 0.032 | 0.580 ± 0.017 |
-| `vit_frozen_mean_plus_age` | 0.654 ± 0.023 | 0.593 ± 0.019 |
-| `vit_frozen_roi_margin_mean` | 0.587 ± 0.023 | 0.580 ± 0.018 |
-| `vit_frozen_roi_margin_mean_plus_age` | 0.631 ± 0.043 | 0.603 ± 0.029 |
-| `vit_frozen_roi_mean` | 0.581 ± 0.033 | 0.587 ± 0.014 |
-| `vit_frozen_roi_mean_plus_age` | 0.657 ± 0.026 | 0.611 ± 0.024 |
+| Run | C-index |
+|---|---|
+| `covariates_age` | 0.619 ± 0.019 |
+| `cnn_frozen_mean` | 0.524 ± 0.012 |
+| `cnn_frozen_mean_plus_age` | 0.604 ± 0.020 |
+| `cnn_frozen_roi_margin_mean` | 0.519 ± 0.007 |
+| `cnn_frozen_roi_margin_mean_plus_age` | 0.568 ± 0.045 |
+| `cnn_frozen_roi_mean` | 0.526 ± 0.005 |
+| `cnn_frozen_roi_mean_plus_age` | 0.583 ± 0.037 |
+| `radiomics_original` | 0.527 ± 0.021 |
+| `radiomics_original_plus_age` | 0.586 ± 0.051 |
+| `vit_frozen_mean` | 0.580 ± 0.017 |
+| `vit_frozen_mean_plus_age` | 0.593 ± 0.019 |
+| `vit_frozen_roi_margin_mean` | 0.580 ± 0.018 |
+| `vit_frozen_roi_margin_mean_plus_age` | 0.603 ± 0.029 |
+| `vit_frozen_roi_mean` | 0.587 ± 0.014 |
+| `vit_frozen_roi_mean_plus_age` | 0.611 ± 0.024 |
 <!-- end generated -->
 
 <!-- generated: adjusted upenn_os_t2 -->
-| Run | AUROC | C-index |
-|---|---|---|
-| `covariates_age` | 0.667 ± 0.031 | 0.619 ± 0.019 |
-| `cnn_frozen_mean` | 0.547 ± 0.037 | 0.554 ± 0.020 |
-| `cnn_frozen_mean_plus_age` | 0.656 ± 0.029 | 0.610 ± 0.018 |
-| `cnn_frozen_roi_margin_mean` | 0.542 ± 0.010 | 0.536 ± 0.009 |
-| `cnn_frozen_roi_margin_mean_plus_age` | 0.659 ± 0.040 | 0.569 ± 0.036 |
-| `cnn_frozen_roi_mean` | 0.542 ± 0.015 | 0.542 ± 0.008 |
-| `cnn_frozen_roi_mean_plus_age` | 0.644 ± 0.034 | 0.584 ± 0.025 |
-| `radiomics_original` | 0.623 ± 0.030 | 0.567 ± 0.013 |
-| `radiomics_original_plus_age` | 0.689 ± 0.040 | 0.615 ± 0.034 |
-| `vit_frozen_mean` | 0.607 ± 0.036 | 0.595 ± 0.030 |
-| `vit_frozen_mean_plus_age` | 0.660 ± 0.025 | 0.610 ± 0.033 |
-| `vit_frozen_roi_margin_mean` | 0.655 ± 0.027 | 0.623 ± 0.011 |
-| `vit_frozen_roi_margin_mean_plus_age` | 0.681 ± 0.026 | 0.629 ± 0.007 |
-| `vit_frozen_roi_mean` | 0.638 ± 0.037 | 0.605 ± 0.029 |
-| `vit_frozen_roi_mean_plus_age` | 0.688 ± 0.007 | 0.624 ± 0.011 |
+| Run | C-index |
+|---|---|
+| `covariates_age` | 0.619 ± 0.019 |
+| `cnn_frozen_mean` | 0.554 ± 0.020 |
+| `cnn_frozen_mean_plus_age` | 0.610 ± 0.018 |
+| `cnn_frozen_roi_margin_mean` | 0.536 ± 0.009 |
+| `cnn_frozen_roi_margin_mean_plus_age` | 0.569 ± 0.036 |
+| `cnn_frozen_roi_mean` | 0.542 ± 0.008 |
+| `cnn_frozen_roi_mean_plus_age` | 0.584 ± 0.025 |
+| `radiomics_original` | 0.567 ± 0.013 |
+| `radiomics_original_plus_age` | 0.615 ± 0.034 |
+| `vit_frozen_mean` | 0.595 ± 0.030 |
+| `vit_frozen_mean_plus_age` | 0.610 ± 0.033 |
+| `vit_frozen_roi_margin_mean` | 0.623 ± 0.011 |
+| `vit_frozen_roi_margin_mean_plus_age` | 0.629 ± 0.007 |
+| `vit_frozen_roi_mean` | 0.605 ± 0.029 |
+| `vit_frozen_roi_mean_plus_age` | 0.624 ± 0.011 |
 <!-- end generated -->
 
 <!-- generated: adjusted upenn_os_flair -->
-| Run | AUROC | C-index |
-|---|---|---|
-| `covariates_age` | 0.667 ± 0.031 | 0.619 ± 0.019 |
-| `cnn_frozen_mean` | 0.502 ± 0.038 | 0.523 ± 0.009 |
-| `cnn_frozen_mean_plus_age` | 0.625 ± 0.020 | 0.588 ± 0.030 |
-| `cnn_frozen_roi_margin_mean` | 0.509 ± 0.012 | 0.524 ± 0.010 |
-| `cnn_frozen_roi_margin_mean_plus_age` | 0.613 ± 0.027 | 0.584 ± 0.047 |
-| `cnn_frozen_roi_mean` | 0.501 ± 0.039 | 0.521 ± 0.015 |
-| `cnn_frozen_roi_mean_plus_age` | 0.629 ± 0.062 | 0.599 ± 0.037 |
-| `radiomics_original` | 0.569 ± 0.015 | 0.544 ± 0.021 |
-| `radiomics_original_plus_age` | 0.645 ± 0.047 | 0.607 ± 0.031 |
-| `vit_frozen_mean` | 0.619 ± 0.039 | 0.588 ± 0.024 |
-| `vit_frozen_mean_plus_age` | 0.655 ± 0.049 | 0.603 ± 0.022 |
-| `vit_frozen_roi_margin_mean` | 0.610 ± 0.023 | 0.599 ± 0.008 |
-| `vit_frozen_roi_margin_mean_plus_age` | 0.670 ± 0.027 | 0.619 ± 0.013 |
-| `vit_frozen_roi_mean` | 0.622 ± 0.013 | 0.588 ± 0.010 |
-| `vit_frozen_roi_mean_plus_age` | 0.689 ± 0.028 | 0.603 ± 0.018 |
+| Run | C-index |
+|---|---|
+| `covariates_age` | 0.619 ± 0.019 |
+| `cnn_frozen_mean` | 0.523 ± 0.009 |
+| `cnn_frozen_mean_plus_age` | 0.588 ± 0.030 |
+| `cnn_frozen_roi_margin_mean` | 0.524 ± 0.010 |
+| `cnn_frozen_roi_margin_mean_plus_age` | 0.584 ± 0.047 |
+| `cnn_frozen_roi_mean` | 0.521 ± 0.015 |
+| `cnn_frozen_roi_mean_plus_age` | 0.599 ± 0.037 |
+| `radiomics_original` | 0.544 ± 0.021 |
+| `radiomics_original_plus_age` | 0.607 ± 0.031 |
+| `vit_frozen_mean` | 0.588 ± 0.024 |
+| `vit_frozen_mean_plus_age` | 0.603 ± 0.022 |
+| `vit_frozen_roi_margin_mean` | 0.599 ± 0.008 |
+| `vit_frozen_roi_margin_mean_plus_age` | 0.619 ± 0.013 |
+| `vit_frozen_roi_mean` | 0.588 ± 0.010 |
+| `vit_frozen_roi_mean_plus_age` | 0.603 ± 0.018 |
 <!-- end generated -->
 
 <!-- generated: runs upenn_os_fused -->
-| Run | Design | AUROC |
+| Run | Design | C-index |
 |---|---|---|
-| `vit_fused_concat_roi_margin_mean_logreg` |  | 0.663 ± 0.024 |
-| `vit_fused_concat_roi_mean_logreg` | M2 | 0.661 ± 0.003 |
-| `vit_fused_stack_roi_margin_mean_logreg` |  | 0.654 ± 0.042 |
-| `vit_fused_concat_mean_logreg` |  | 0.639 ± 0.043 |
-| `vit_fused_mean_mean_logreg` |  | 0.634 ± 0.034 |
-| `vit_fused_stack_roi_mean_logreg` | M4 | 0.629 ± 0.052 |
-| `vit_fused_stack_mean_logreg` |  | 0.628 ± 0.038 |
-| `vit_fused_mean_roi_margin_mean_logreg` |  | 0.620 ± 0.016 |
-| `radiomics_original_fused_stack_logreg` |  | 0.617 ± 0.039 |
-| `radiomics_original_fused_concat_logreg` |  | 0.600 ± 0.031 |
-| `vit_fused_mean_roi_mean_logreg` | M3 | 0.599 ± 0.027 |
-| `cnn_fused_concat_mean_logreg` |  | 0.536 ± 0.019 |
-| `cnn_fused_mean_mean_logreg` |  | 0.535 ± 0.019 |
-| `cnn_fused_stack_roi_margin_mean_logreg` |  | 0.530 ± 0.014 |
-| `cnn_fused_stack_roi_mean_logreg` | M4 | 0.528 ± 0.011 |
-| `cnn_fused_stack_mean_logreg` |  | 0.520 ± 0.034 |
-| `cnn_fused_concat_roi_mean_logreg` | M2 | 0.516 ± 0.017 |
-| `cnn_fused_mean_roi_margin_mean_logreg` |  | 0.507 ± 0.035 |
-| `cnn_fused_concat_roi_margin_mean_logreg` |  | 0.506 ± 0.026 |
-| `cnn_fused_mean_roi_mean_logreg` | M3 | 0.505 ± 0.040 |
+| `vit_fused_concat_roi_margin_mean_cox` |  | 0.622 ± 0.010 |
+| `vit_fused_concat_roi_mean_cox` | M2 | 0.615 ± 0.016 |
+| `vit_fused_mean_roi_margin_mean_cox` |  | 0.610 ± 0.009 |
+| `vit_fused_mean_mean_cox` |  | 0.607 ± 0.013 |
+| `vit_fused_mean_roi_mean_cox` | M3 | 0.601 ± 0.014 |
+| `vit_fused_concat_mean_cox` |  | 0.601 ± 0.020 |
+| `vit_fused_stack_roi_mean_cox` | M4 | 0.598 ± 0.030 |
+| `vit_fused_stack_roi_margin_mean_cox` |  | 0.592 ± 0.042 |
+| `vit_fused_stack_mean_cox` |  | 0.581 ± 0.016 |
+| `radiomics_original_fused_concat_cox` |  | 0.558 ± 0.008 |
+| `radiomics_original_fused_stack_cox` |  | 0.556 ± 0.020 |
+| `cnn_fused_concat_mean_cox` |  | 0.547 ± 0.009 |
+| `cnn_fused_concat_roi_margin_mean_cox` |  | 0.535 ± 0.009 |
+| `cnn_fused_concat_roi_mean_cox` | M2 | 0.534 ± 0.007 |
+| `cnn_fused_stack_roi_mean_cox` | M4 | 0.534 ± 0.018 |
+| `cnn_fused_mean_roi_mean_cox` | M3 | 0.531 ± 0.010 |
+| `cnn_fused_mean_roi_margin_mean_cox` |  | 0.527 ± 0.011 |
+| `cnn_fused_stack_roi_margin_mean_cox` |  | 0.526 ± 0.015 |
+| `cnn_fused_stack_mean_cox` |  | 0.524 ± 0.028 |
+| `cnn_fused_mean_mean_cox` |  | 0.516 ± 0.015 |
 <!-- end generated -->
 
 ### hecktor22_rfs_*
 
-692 patients (GTVp present), 134 recurrences within 2 years, 169 events overall;
-9 centres. AUROC (2-year recurrence), within-centre AUROC, then the C-index (D32, D34):
+**Since D46 (2026-12-10) a survival-only task: C-index only.** 795 patients with a GTVp
+(32 of the 827 with RFS have none), 169 events, 9 centres (events / patients: MDA 77/397,
+USZ 37/101, CHUP 15/44, CHUS 13/72, HGJ 11/55, CHUV 8/46, CHUM 7/56, HMR 4/18, CHB 2/38);
+317 train, 80 val, 398 test per split. Tables: C-index, within-centre C-index (D35),
+image + covariates (D36), PET + CT fusion. `ref` is the centre prior (`group_prior`); the centre-only Cox
+model (`covariates_group`, in the image + covariates tables) is the stronger reference.
 
-Results, 2026-11-19:
+Results, 2026-12-16 (host rerun 2026-12-11, D46):
+- **Centre alone: 0.620 C-index** (Cox; the prior `ref` 0.587). Age 0.477, age + HPV 0.486,
+  age + centre 0.601, age + HPV + centre 0.603.
+- **CT-FM (G1-G6) is below the ViT:** CT 0.566-0.605 (best G2, ROI pooling at 192³),
+  PET 0.565-0.589; within centres CT G2 0.591, about the ViT (0.586), PET 0.531-0.585.
+  Level with radiomics.
+- **The ViT with ROI pooling is level with the centre:** CT F2 0.628, F3 0.621; PET
+  0.606-0.609; whole-crop CT F1 drops to 0.583. Within centres the ViT keeps some signal
+  (CT F2 0.586, PET 0.554-0.567), as does radiomics (PET 0.589, CT 0.549; overall
+  0.586-0.601). The CNN is at chance (0.50-0.56).
+- **Image + centre beats both:** ViT CT ROI mean + centre 0.657, ROI + 10 mm + centre 0.652;
+  PET 0.643 / 0.638; radiomics + centre 0.622-0.625; the CNN adds nothing. Adding age and HPV
+  to the centre lowers every blend (e.g. CT ROI mean 0.638).
+- **PET + CT fusion (Cox):** M2 0.627, M3 0.626, M4 0.623, about the best single
+  modality; the best of the 9 ViT fusions, concat of the ROI + 10 mm means, 0.650 (within
+  0.599), but that is the best of 9. Fused radiomics 0.548-0.589.
+- **Against the 2-year cohort (before D46):** C-index a little lower throughout (ViT best
+  0.634-0.637 then, 0.628 now; best image + centre 0.657 then and now); the ranking is the
+  same.
+
+Results, 2026-11-19 (2-year cohort, 692 patients, before D46; the AUROC tables are gone):
 - **Centre is the strongest single predictor:** centre alone 0.649 AUROC (`ref`) and 0.613
   C-index (`ref-site`), level with the best ViT probes (0.651-0.658 AUROC). Recurrence rates
   and follow-up differ by centre (USZ 37/82 positive, MDA 53/365).
@@ -745,161 +900,159 @@ Results, 2026-11-19:
   modality. Fusion helps less than adding the centre.
 
 <!-- generated: design hecktor22_rfs_ct hecktor22_rfs_fused hecktor22_rfs_pet -->
-| ID | hecktor22_rfs_ct | hecktor22_rfs_fused | hecktor22_rfs_pet |
+| ID | hecktor22_rfs_ct (C-index) | hecktor22_rfs_fused (C-index) | hecktor22_rfs_pet (C-index) |
 |----|---|---|---|
-| F1 | 0.533 ± 0.039 / 0.614 ± 0.012 | - / - | 0.548 ± 0.029 / 0.656 ± 0.040 |
-| F2 | 0.508 ± 0.025 / 0.651 ± 0.015 | - / - | 0.568 ± 0.053 / 0.647 ± 0.016 |
-| F3 | 0.523 ± 0.022 / 0.636 ± 0.022 | - / - | 0.550 ± 0.039 / 0.658 ± 0.040 |
+| F1 | 0.523 ± 0.035 / 0.583 ± 0.024 | - / - | 0.542 ± 0.026 / 0.609 ± 0.040 |
+| F2 | 0.501 ± 0.017 / 0.628 ± 0.024 | - / - | 0.564 ± 0.038 / 0.606 ± 0.010 |
+| F3 | 0.509 ± 0.015 / 0.621 ± 0.036 | - / - | 0.560 ± 0.044 / 0.606 ± 0.038 |
 | T1 | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - |
-| R1 | 0.602 ± 0.061 | - | 0.611 ± 0.025 |
-| M2 | - / - | 0.557 ± 0.039 / 0.657 ± 0.039 | - / - |
-| M3 | - / - | 0.544 ± 0.029 / 0.652 ± 0.038 | - / - |
-| M4 | - / - | 0.533 ± 0.040 / 0.669 ± 0.017 | - / - |
-| ref-age | 0.490 ± 0.014 | - | 0.490 ± 0.014 |
-| ref-age+site | 0.640 ± 0.009 | - | 0.640 ± 0.009 |
-| ref-age+hpv | 0.518 ± 0.006 | - | 0.518 ± 0.006 |
-| ref | 0.649 ± 0.003 | n/a | 0.649 ± 0.003 |
+| R1 | 0.586 ± 0.026 | - | 0.601 ± 0.018 |
+| G1 | 0.584 ± 0.021 | - | 0.565 ± 0.046 |
+| G2 | 0.605 ± 0.024 | - | 0.565 ± 0.018 |
+| G3 | 0.596 ± 0.031 | - | 0.582 ± 0.016 |
+| G4 | 0.566 ± 0.038 | - | 0.565 ± 0.034 |
+| G5 | 0.570 ± 0.036 | - | 0.589 ± 0.042 |
+| G6 | 0.572 ± 0.037 | - | 0.588 ± 0.045 |
+| M2 | - / - | 0.533 ± 0.040 / 0.627 ± 0.015 | - / - |
+| M3 | - / - | 0.534 ± 0.039 / 0.626 ± 0.017 | - / - |
+| M4 | - / - | 0.514 ± 0.071 / 0.623 ± 0.032 | - / - |
+| ref-age | 0.477 ± 0.021 | - | 0.477 ± 0.021 |
+| ref-age+site | 0.601 ± 0.014 | - | 0.601 ± 0.014 |
+| ref-age+hpv | 0.486 ± 0.016 | - | 0.486 ± 0.016 |
+| ref | 0.587 ± 0.007 | n/a | 0.587 ± 0.007 |
 <!-- end generated -->
 
 <!-- generated: design-within hecktor22_rfs_ct hecktor22_rfs_fused hecktor22_rfs_pet -->
-| ID | hecktor22_rfs_ct | hecktor22_rfs_fused | hecktor22_rfs_pet |
+| ID | hecktor22_rfs_ct (C-index) | hecktor22_rfs_fused (C-index) | hecktor22_rfs_pet (C-index) |
 |----|---|---|---|
-| F1 | 0.508 ± 0.054 / 0.526 ± 0.044 | - / - | 0.529 ± 0.053 / 0.616 ± 0.040 |
-| F2 | 0.493 ± 0.051 / 0.590 ± 0.028 | - / - | 0.531 ± 0.051 / 0.587 ± 0.029 |
-| F3 | 0.504 ± 0.052 / 0.580 ± 0.037 | - / - | 0.513 ± 0.033 / 0.595 ± 0.038 |
+| F1 | 0.489 ± 0.037 / 0.493 ± 0.048 | - / - | 0.534 ± 0.029 / 0.557 ± 0.059 |
+| F2 | 0.503 ± 0.025 / 0.586 ± 0.030 | - / - | 0.548 ± 0.031 / 0.567 ± 0.016 |
+| F3 | 0.502 ± 0.011 / 0.581 ± 0.048 | - / - | 0.545 ± 0.030 / 0.554 ± 0.038 |
 | T1 | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - |
-| R1 | 0.558 ± 0.041 | - | 0.553 ± 0.024 |
-| M2 | - / - | 0.523 ± 0.022 / 0.583 ± 0.022 | - / - |
-| M3 | - / - | 0.505 ± 0.015 / 0.591 ± 0.029 | - / - |
-| M4 | - / - | 0.509 ± 0.049 / 0.595 ± 0.011 | - / - |
-| ref-age | 0.488 ± 0.035 | - | 0.488 ± 0.035 |
-| ref-age+site | 0.488 ± 0.035 | - | 0.488 ± 0.035 |
-| ref-age+hpv | 0.499 ± 0.031 | - | 0.499 ± 0.031 |
+| R1 | 0.549 ± 0.020 | - | 0.589 ± 0.013 |
+| G1 | 0.496 ± 0.042 | - | 0.544 ± 0.044 |
+| G2 | 0.591 ± 0.032 | - | 0.531 ± 0.028 |
+| G3 | 0.587 ± 0.028 | - | 0.556 ± 0.024 |
+| G4 | 0.528 ± 0.028 | - | 0.547 ± 0.037 |
+| G5 | 0.577 ± 0.020 | - | 0.577 ± 0.032 |
+| G6 | 0.565 ± 0.023 | - | 0.585 ± 0.042 |
+| M2 | - / - | 0.531 ± 0.023 / 0.586 ± 0.021 | - / - |
+| M3 | - / - | 0.521 ± 0.041 / 0.593 ± 0.011 | - / - |
+| M4 | - / - | 0.510 ± 0.069 / 0.579 ± 0.019 | - / - |
+| ref-age | 0.468 ± 0.012 | - | 0.468 ± 0.012 |
+| ref-age+site | 0.468 ± 0.012 | - | 0.468 ± 0.012 |
+| ref-age+hpv | 0.471 ± 0.010 | - | 0.471 ± 0.010 |
 | ref | 0.500 ± 0.000 | n/a | 0.500 ± 0.000 |
-<!-- end generated -->
-
-<!-- generated: cindex-within hecktor22_rfs_ct hecktor22_rfs_pet -->
-| ID | hecktor22_rfs_ct | hecktor22_rfs_pet |
-|----|---|---|
-| F1 | 0.507 ± 0.017 / 0.525 ± 0.033 | 0.539 ± 0.038 / 0.603 ± 0.026 |
-| F2 | 0.500 ± 0.046 / 0.594 ± 0.034 | 0.558 ± 0.027 / 0.558 ± 0.028 |
-| F3 | 0.483 ± 0.044 / 0.578 ± 0.037 | 0.535 ± 0.037 / 0.572 ± 0.025 |
-| R1 | 0.564 ± 0.030 | 0.555 ± 0.043 |
-| ref-age | 0.503 ± 0.021 | 0.503 ± 0.021 |
-| ref-age+hpv | 0.512 ± 0.027 | 0.512 ± 0.027 |
-| ref-site | 0.500 ± 0.000 | 0.500 ± 0.000 |
 <!-- end generated -->
 
 Image + covariates (D36), PET then CT:
 
 <!-- generated: adjusted hecktor22_rfs_pet -->
-| Run | AUROC | Within-centre AUROC | C-index | Within-centre C-index |
-|---|---|---|---|---|
-| `covariates_age_hpv_group` | 0.650 ± 0.014 | 0.499 ± 0.031 | 0.614 ± 0.015 | 0.499 ± 0.016 |
-| `cnn_frozen_mean` | 0.548 ± 0.029 | 0.529 ± 0.053 | 0.540 ± 0.020 | 0.539 ± 0.038 |
-| `cnn_frozen_mean_plus_age_hpv_group` | 0.642 ± 0.031 | 0.525 ± 0.057 | - | - |
-| `covariates_group` | 0.644 ± 0.006 | 0.500 ± 0.000 | 0.613 ± 0.012 | 0.500 ± 0.000 |
-| `cnn_frozen_mean_plus_group` | 0.644 ± 0.024 | 0.529 ± 0.053 | 0.622 ± 0.024 | 0.539 ± 0.038 |
-| `cnn_frozen_roi_margin_mean` | 0.550 ± 0.039 | 0.513 ± 0.033 | 0.559 ± 0.032 | 0.535 ± 0.037 |
-| `cnn_frozen_roi_margin_mean_plus_age_hpv_group` | 0.647 ± 0.033 | 0.502 ± 0.031 | - | - |
-| `cnn_frozen_roi_margin_mean_plus_group` | 0.642 ± 0.032 | 0.513 ± 0.033 | 0.622 ± 0.026 | 0.535 ± 0.037 |
-| `cnn_frozen_roi_mean` | 0.568 ± 0.053 | 0.531 ± 0.051 | 0.575 ± 0.033 | 0.558 ± 0.027 |
-| `cnn_frozen_roi_mean_plus_age_hpv_group` | 0.649 ± 0.021 | 0.529 ± 0.050 | - | - |
-| `cnn_frozen_roi_mean_plus_group` | 0.650 ± 0.026 | 0.531 ± 0.051 | 0.633 ± 0.019 | 0.558 ± 0.027 |
-| `radiomics_original` | 0.611 ± 0.025 | 0.553 ± 0.024 | 0.596 ± 0.019 | 0.555 ± 0.043 |
-| `radiomics_original_plus_age_hpv_group` | 0.661 ± 0.018 | 0.534 ± 0.020 | - | - |
-| `radiomics_original_plus_group` | 0.668 ± 0.021 | 0.553 ± 0.024 | 0.631 ± 0.013 | 0.555 ± 0.043 |
-| `vit_frozen_mean` | 0.656 ± 0.040 | 0.616 ± 0.040 | 0.633 ± 0.038 | 0.603 ± 0.026 |
-| `vit_frozen_mean_plus_age_hpv_group` | 0.680 ± 0.024 | 0.615 ± 0.036 | - | - |
-| `vit_frozen_mean_plus_group` | 0.679 ± 0.014 | 0.616 ± 0.040 | 0.638 ± 0.027 | 0.603 ± 0.026 |
-| `vit_frozen_roi_margin_mean` | 0.658 ± 0.040 | 0.595 ± 0.038 | 0.637 ± 0.024 | 0.572 ± 0.025 |
-| `vit_frozen_roi_margin_mean_plus_age_hpv_group` | 0.679 ± 0.028 | 0.596 ± 0.038 | - | - |
-| `vit_frozen_roi_margin_mean_plus_group` | 0.683 ± 0.023 | 0.596 ± 0.037 | 0.657 ± 0.018 | 0.572 ± 0.025 |
-| `vit_frozen_roi_mean` | 0.647 ± 0.016 | 0.587 ± 0.029 | 0.622 ± 0.032 | 0.558 ± 0.028 |
-| `vit_frozen_roi_mean_plus_age_hpv_group` | 0.678 ± 0.020 | 0.586 ± 0.028 | - | - |
-| `vit_frozen_roi_mean_plus_group` | 0.674 ± 0.016 | 0.587 ± 0.029 | 0.640 ± 0.022 | 0.551 ± 0.038 |
+| Run | C-index | Within-centre C-index |
+|---|---|---|
+| `covariates_age_hpv_group` | 0.603 ± 0.015 | 0.471 ± 0.010 |
+| `cnn_frozen_mean` | 0.542 ± 0.026 | 0.534 ± 0.029 |
+| `cnn_frozen_mean_plus_age_hpv_group` | 0.611 ± 0.024 | 0.527 ± 0.028 |
+| `covariates_group` | 0.620 ± 0.008 | 0.500 ± 0.000 |
+| `cnn_frozen_mean_plus_group` | 0.621 ± 0.010 | 0.534 ± 0.029 |
+| `cnn_frozen_roi_margin_mean` | 0.560 ± 0.044 | 0.545 ± 0.030 |
+| `cnn_frozen_roi_margin_mean_plus_age_hpv_group` | 0.607 ± 0.010 | 0.514 ± 0.035 |
+| `cnn_frozen_roi_margin_mean_plus_group` | 0.617 ± 0.016 | 0.527 ± 0.022 |
+| `cnn_frozen_roi_mean` | 0.564 ± 0.038 | 0.548 ± 0.031 |
+| `cnn_frozen_roi_mean_plus_age_hpv_group` | 0.605 ± 0.011 | 0.519 ± 0.035 |
+| `cnn_frozen_roi_mean_plus_group` | 0.623 ± 0.016 | 0.529 ± 0.022 |
+| `radiomics_original` | 0.601 ± 0.018 | 0.589 ± 0.013 |
+| `radiomics_original_plus_age_hpv_group` | 0.617 ± 0.027 | 0.540 ± 0.061 |
+| `radiomics_original_plus_group` | 0.625 ± 0.020 | 0.568 ± 0.040 |
+| `vit_frozen_mean` | 0.609 ± 0.040 | 0.557 ± 0.059 |
+| `vit_frozen_mean_plus_age_hpv_group` | 0.614 ± 0.041 | 0.524 ± 0.058 |
+| `vit_frozen_mean_plus_group` | 0.629 ± 0.048 | 0.557 ± 0.059 |
+| `vit_frozen_roi_margin_mean` | 0.606 ± 0.038 | 0.554 ± 0.038 |
+| `vit_frozen_roi_margin_mean_plus_age_hpv_group` | 0.618 ± 0.031 | 0.514 ± 0.055 |
+| `vit_frozen_roi_margin_mean_plus_group` | 0.638 ± 0.021 | 0.546 ± 0.045 |
+| `vit_frozen_roi_mean` | 0.606 ± 0.010 | 0.567 ± 0.016 |
+| `vit_frozen_roi_mean_plus_age_hpv_group` | 0.629 ± 0.013 | 0.536 ± 0.040 |
+| `vit_frozen_roi_mean_plus_group` | 0.643 ± 0.016 | 0.567 ± 0.016 |
 <!-- end generated -->
 
 <!-- generated: adjusted hecktor22_rfs_ct -->
-| Run | AUROC | Within-centre AUROC | C-index | Within-centre C-index |
-|---|---|---|---|---|
-| `covariates_age_hpv_group` | 0.650 ± 0.014 | 0.499 ± 0.031 | 0.614 ± 0.015 | 0.499 ± 0.016 |
-| `cnn_frozen_mean` | 0.533 ± 0.039 | 0.508 ± 0.054 | 0.533 ± 0.015 | 0.507 ± 0.017 |
-| `cnn_frozen_mean_plus_age_hpv_group` | 0.641 ± 0.032 | 0.490 ± 0.040 | - | - |
-| `covariates_group` | 0.644 ± 0.006 | 0.500 ± 0.000 | 0.613 ± 0.012 | 0.500 ± 0.000 |
-| `cnn_frozen_mean_plus_group` | 0.634 ± 0.030 | 0.491 ± 0.032 | 0.596 ± 0.029 | 0.509 ± 0.015 |
-| `cnn_frozen_roi_margin_mean` | 0.523 ± 0.022 | 0.504 ± 0.052 | 0.513 ± 0.035 | 0.483 ± 0.044 |
-| `cnn_frozen_roi_margin_mean_plus_age_hpv_group` | 0.645 ± 0.025 | 0.506 ± 0.038 | - | - |
-| `cnn_frozen_roi_margin_mean_plus_group` | 0.627 ± 0.029 | 0.504 ± 0.052 | 0.582 ± 0.049 | 0.481 ± 0.040 |
-| `cnn_frozen_roi_mean` | 0.508 ± 0.025 | 0.493 ± 0.051 | 0.523 ± 0.028 | 0.500 ± 0.046 |
-| `cnn_frozen_roi_mean_plus_age_hpv_group` | 0.649 ± 0.018 | 0.496 ± 0.024 | - | - |
-| `cnn_frozen_roi_mean_plus_group` | 0.637 ± 0.019 | 0.489 ± 0.049 | 0.606 ± 0.023 | 0.494 ± 0.035 |
-| `radiomics_original` | 0.602 ± 0.061 | 0.558 ± 0.041 | 0.606 ± 0.019 | 0.564 ± 0.030 |
-| `radiomics_original_plus_age_hpv_group` | 0.667 ± 0.017 | 0.531 ± 0.042 | - | - |
-| `radiomics_original_plus_group` | 0.678 ± 0.016 | 0.558 ± 0.041 | 0.643 ± 0.006 | 0.564 ± 0.030 |
-| `vit_frozen_mean` | 0.614 ± 0.012 | 0.526 ± 0.044 | 0.589 ± 0.013 | 0.525 ± 0.033 |
-| `vit_frozen_mean_plus_age_hpv_group` | 0.653 ± 0.016 | 0.524 ± 0.048 | - | - |
-| `vit_frozen_mean_plus_group` | 0.651 ± 0.013 | 0.520 ± 0.046 | 0.614 ± 0.014 | 0.521 ± 0.035 |
-| `vit_frozen_roi_margin_mean` | 0.636 ± 0.022 | 0.580 ± 0.037 | 0.623 ± 0.010 | 0.578 ± 0.037 |
-| `vit_frozen_roi_margin_mean_plus_age_hpv_group` | 0.661 ± 0.027 | 0.557 ± 0.046 | - | - |
-| `vit_frozen_roi_margin_mean_plus_group` | 0.665 ± 0.020 | 0.558 ± 0.045 | 0.641 ± 0.022 | 0.573 ± 0.046 |
-| `vit_frozen_roi_mean` | 0.651 ± 0.015 | 0.590 ± 0.028 | 0.634 ± 0.014 | 0.594 ± 0.034 |
-| `vit_frozen_roi_mean_plus_age_hpv_group` | 0.675 ± 0.011 | 0.584 ± 0.021 | - | - |
-| `vit_frozen_roi_mean_plus_group` | 0.674 ± 0.011 | 0.590 ± 0.028 | 0.650 ± 0.004 | 0.594 ± 0.034 |
+| Run | C-index | Within-centre C-index |
+|---|---|---|
+| `covariates_age_hpv_group` | 0.603 ± 0.015 | 0.471 ± 0.010 |
+| `cnn_frozen_mean` | 0.523 ± 0.035 | 0.489 ± 0.037 |
+| `cnn_frozen_mean_plus_age_hpv_group` | 0.603 ± 0.014 | 0.464 ± 0.021 |
+| `covariates_group` | 0.620 ± 0.008 | 0.500 ± 0.000 |
+| `cnn_frozen_mean_plus_group` | 0.587 ± 0.042 | 0.489 ± 0.037 |
+| `cnn_frozen_roi_margin_mean` | 0.509 ± 0.015 | 0.502 ± 0.011 |
+| `cnn_frozen_roi_margin_mean_plus_age_hpv_group` | 0.600 ± 0.014 | 0.479 ± 0.022 |
+| `cnn_frozen_roi_margin_mean_plus_group` | 0.611 ± 0.017 | 0.507 ± 0.008 |
+| `cnn_frozen_roi_mean` | 0.501 ± 0.017 | 0.503 ± 0.025 |
+| `cnn_frozen_roi_mean_plus_age_hpv_group` | 0.584 ± 0.039 | 0.486 ± 0.017 |
+| `cnn_frozen_roi_mean_plus_group` | 0.601 ± 0.024 | 0.510 ± 0.019 |
+| `radiomics_original` | 0.586 ± 0.026 | 0.549 ± 0.020 |
+| `radiomics_original_plus_age_hpv_group` | 0.623 ± 0.027 | 0.520 ± 0.040 |
+| `radiomics_original_plus_group` | 0.622 ± 0.020 | 0.535 ± 0.025 |
+| `vit_frozen_mean` | 0.583 ± 0.024 | 0.493 ± 0.048 |
+| `vit_frozen_mean_plus_age_hpv_group` | 0.615 ± 0.018 | 0.485 ± 0.023 |
+| `vit_frozen_mean_plus_group` | 0.626 ± 0.017 | 0.493 ± 0.048 |
+| `vit_frozen_roi_margin_mean` | 0.621 ± 0.036 | 0.581 ± 0.048 |
+| `vit_frozen_roi_margin_mean_plus_age_hpv_group` | 0.621 ± 0.031 | 0.533 ± 0.064 |
+| `vit_frozen_roi_margin_mean_plus_group` | 0.652 ± 0.032 | 0.569 ± 0.060 |
+| `vit_frozen_roi_mean` | 0.628 ± 0.024 | 0.586 ± 0.030 |
+| `vit_frozen_roi_mean_plus_age_hpv_group` | 0.638 ± 0.019 | 0.550 ± 0.048 |
+| `vit_frozen_roi_mean_plus_group` | 0.657 ± 0.021 | 0.586 ± 0.030 |
 <!-- end generated -->
 
 PET + CT fusion (D30), every run:
 
 <!-- generated: runs hecktor22_rfs_fused -->
-| Run | Design | AUROC | Within-centre AUROC |
+| Run | Design | C-index | Within-centre C-index |
 |---|---|---|---|
-| `vit_fused_stack_roi_mean_logreg` | M4 | 0.669 ± 0.017 | 0.595 ± 0.011 |
-| `vit_fused_concat_roi_margin_mean_logreg` |  | 0.666 ± 0.035 | 0.598 ± 0.025 |
-| `vit_fused_stack_roi_margin_mean_logreg` |  | 0.664 ± 0.033 | 0.595 ± 0.033 |
-| `vit_fused_mean_roi_margin_mean_logreg` |  | 0.662 ± 0.042 | 0.608 ± 0.025 |
-| `vit_fused_concat_roi_mean_logreg` | M2 | 0.657 ± 0.039 | 0.583 ± 0.022 |
-| `vit_fused_stack_mean_logreg` |  | 0.653 ± 0.023 | 0.599 ± 0.025 |
-| `vit_fused_mean_roi_mean_logreg` | M3 | 0.652 ± 0.038 | 0.591 ± 0.029 |
-| `vit_fused_mean_mean_logreg` |  | 0.650 ± 0.029 | 0.596 ± 0.030 |
-| `vit_fused_concat_mean_logreg` |  | 0.635 ± 0.031 | 0.586 ± 0.031 |
-| `radiomics_original_fused_stack_logreg` |  | 0.612 ± 0.028 | 0.557 ± 0.025 |
-| `radiomics_original_fused_concat_logreg` |  | 0.600 ± 0.055 | 0.564 ± 0.037 |
-| `cnn_fused_concat_roi_mean_logreg` | M2 | 0.557 ± 0.039 | 0.523 ± 0.022 |
-| `cnn_fused_concat_roi_margin_mean_logreg` |  | 0.555 ± 0.023 | 0.511 ± 0.024 |
-| `cnn_fused_stack_roi_margin_mean_logreg` |  | 0.545 ± 0.042 | 0.506 ± 0.038 |
-| `cnn_fused_mean_roi_mean_logreg` | M3 | 0.544 ± 0.029 | 0.505 ± 0.015 |
-| `cnn_fused_mean_roi_margin_mean_logreg` |  | 0.538 ± 0.023 | 0.515 ± 0.022 |
-| `cnn_fused_stack_roi_mean_logreg` | M4 | 0.533 ± 0.040 | 0.509 ± 0.049 |
-| `cnn_fused_stack_mean_logreg` |  | 0.531 ± 0.033 | 0.508 ± 0.068 |
-| `cnn_fused_mean_mean_logreg` |  | 0.529 ± 0.013 | 0.503 ± 0.035 |
-| `cnn_fused_concat_mean_logreg` |  | 0.523 ± 0.043 | 0.501 ± 0.061 |
-<!-- end generated -->
-
-<!-- generated: cindex hecktor22_rfs_ct hecktor22_rfs_pet -->
-| ID | hecktor22_rfs_ct | hecktor22_rfs_pet |
-|----|---|---|
-| F1 | 0.533 ± 0.015 / 0.589 ± 0.013 | 0.540 ± 0.020 / 0.633 ± 0.038 |
-| F2 | 0.523 ± 0.028 / 0.634 ± 0.014 | 0.575 ± 0.033 / 0.622 ± 0.032 |
-| F3 | 0.513 ± 0.035 / 0.623 ± 0.010 | 0.559 ± 0.032 / 0.637 ± 0.024 |
-| R1 | 0.606 ± 0.019 | 0.596 ± 0.019 |
-| ref-age | 0.508 ± 0.004 | 0.508 ± 0.004 |
-| ref-age+hpv | 0.536 ± 0.014 | 0.536 ± 0.014 |
-| ref-site | 0.613 ± 0.012 | 0.613 ± 0.012 |
+| `vit_fused_concat_roi_margin_mean_cox` |  | 0.650 ± 0.006 | 0.599 ± 0.033 |
+| `vit_fused_mean_roi_margin_mean_cox` |  | 0.639 ± 0.016 | 0.589 ± 0.036 |
+| `vit_fused_concat_roi_mean_cox` | M2 | 0.627 ± 0.015 | 0.586 ± 0.021 |
+| `vit_fused_mean_roi_mean_cox` | M3 | 0.626 ± 0.017 | 0.593 ± 0.011 |
+| `vit_fused_stack_roi_mean_cox` | M4 | 0.623 ± 0.032 | 0.579 ± 0.019 |
+| `vit_fused_stack_roi_margin_mean_cox` |  | 0.612 ± 0.036 | 0.562 ± 0.040 |
+| `vit_fused_mean_mean_cox` |  | 0.601 ± 0.034 | 0.534 ± 0.029 |
+| `vit_fused_concat_mean_cox` |  | 0.595 ± 0.027 | 0.526 ± 0.025 |
+| `radiomics_original_fused_concat_cox` |  | 0.589 ± 0.032 | 0.566 ± 0.031 |
+| `vit_fused_stack_mean_cox` |  | 0.583 ± 0.068 | 0.494 ± 0.092 |
+| `cnn_fused_mean_mean_cox` |  | 0.550 ± 0.032 | 0.522 ± 0.030 |
+| `radiomics_original_fused_stack_cox` |  | 0.548 ± 0.069 | 0.532 ± 0.077 |
+| `cnn_fused_concat_mean_cox` |  | 0.539 ± 0.050 | 0.506 ± 0.052 |
+| `cnn_fused_stack_mean_cox` |  | 0.538 ± 0.021 | 0.526 ± 0.026 |
+| `cnn_fused_mean_roi_margin_mean_cox` |  | 0.537 ± 0.037 | 0.531 ± 0.039 |
+| `cnn_fused_mean_roi_mean_cox` | M3 | 0.534 ± 0.039 | 0.521 ± 0.041 |
+| `cnn_fused_concat_roi_mean_cox` | M2 | 0.533 ± 0.040 | 0.531 ± 0.023 |
+| `cnn_fused_concat_roi_margin_mean_cox` |  | 0.531 ± 0.038 | 0.523 ± 0.036 |
+| `cnn_fused_stack_roi_margin_mean_cox` |  | 0.518 ± 0.080 | 0.514 ± 0.059 |
+| `cnn_fused_stack_roi_mean_cox` | M4 | 0.514 ± 0.071 | 0.510 ± 0.069 |
 <!-- end generated -->
 
 ### hecktor22_rfs_*_official (challenge train/test split, D37)
 
 Same patients, crops and features as `hecktor22_rfs_*`, one fold: the challenge's training
-cohort (7 centres) as train + val, its test cohort (CHB, MDA, USZ) as test. 342 train, 86
-val, 264 test; 67 test positives (25%, vs 15% in train). CHB and USZ are not in training.
-One test set, so no ± std: with 67 positives and 197 negatives the AUROC standard error
-is about 0.04, so only differences above ~0.08 are clear. Comparable in kind with the
-challenge Task 2 leaderboard (about 0.68 C-index), which used all RFS patients rather than
-our 2-year cohort.
+cohort (7 centres) as train + val, its test cohort (CHB, MDA, USZ) as test. Since D46
+(survival-only, all patients with a GTVp): 377 train, 95 val, 323 test with 76 events. CHB
+and USZ are not in training. One test set, so no ± std: with 76 events the C-index standard
+error is about 0.03-0.04, so only differences above ~0.07 are clear. Now comparable with the
+challenge Task 2 leaderboard (about 0.68 C-index, all RFS patients).
 
-Results, 2026-11-25:
+Results, 2026-12-16 (host rerun 2026-12-11, D46; C-index):
+- **The ViT CT ROI probes hold up on unseen centres:** CT F3 0.663, F2 0.648 (within-centre
+  0.631 / 0.621), above the random splits (0.621-0.628). PET is lower (0.596-0.623), CT
+  whole crop 0.565. Below the leaderboard's ~0.68.
+- **Radiomics** 0.636 CT, 0.606 PET (within-centre 0.603-0.610). **CT-FM** CT G3 0.639,
+  G2 0.627 (within-centre 0.619 / 0.614), level with radiomics; on PET 0.525-0.584.
+- **PET + CT fusion:** M4 0.641, M3 0.637, M2 0.626, below CT F3 alone; best of 9 (concat
+  of the ROI + 10 mm means) 0.652. Fused radiomics 0.628-0.632.
+- **Centre alone 0.594** (prior and Cox give the same ranking): it can only separate MDA
+  from the rest. Age + centre 0.567, age 0.494. The CNN is near chance (0.49-0.58).
+
+Results, 2026-11-25 (2-year cohort, before D46; the AUROC tables are gone):
 - **The ViT holds up on unseen centres:** ROI pooling 0.678-0.690 AUROC (PET F3 0.690, CT
   F2 0.678), at or above the random splits (0.636-0.658); within-centre 0.606-0.642.
   C-index 0.659-0.664 (PET F3, CT F3), near the leaderboard's ~0.68.
@@ -914,91 +1067,79 @@ Results, 2026-11-25:
 - **CT whole-crop ViT drops** (F1 0.562 vs ROI 0.678); PET does not (0.660). The CNN is
   at chance throughout (0.49-0.55).
 
-AUROC, within-centre AUROC, C-index, within-centre C-index, then every fused run:
+C-index, within-centre C-index, then every fused run:
 
 <!-- generated: design hecktor22_*_official -->
-| ID | hecktor22_rfs_ct_official | hecktor22_rfs_fused_official | hecktor22_rfs_pet_official |
+| ID | hecktor22_rfs_ct_official (C-index) | hecktor22_rfs_fused_official (C-index) | hecktor22_rfs_pet_official (C-index) |
 |----|---|---|---|
-| F1 | 0.487 (n=1) / 0.562 (n=1) | - / - | 0.530 (n=1) / 0.660 (n=1) |
-| F2 | 0.488 (n=1) / 0.678 (n=1) | - / - | 0.547 (n=1) / 0.654 (n=1) |
-| F3 | 0.490 (n=1) / 0.679 (n=1) | - / - | 0.554 (n=1) / 0.690 (n=1) |
+| F1 | 0.492 (n=1) / 0.565 (n=1) | - / - | 0.578 (n=1) / 0.608 (n=1) |
+| F2 | 0.512 (n=1) / 0.648 (n=1) | - / - | 0.571 (n=1) / 0.596 (n=1) |
+| F3 | 0.512 (n=1) / 0.663 (n=1) | - / - | 0.559 (n=1) / 0.623 (n=1) |
 | T1 | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - |
-| R1 | 0.667 (n=1) | - | 0.662 (n=1) |
-| M2 | - / - | 0.506 (n=1) / 0.691 (n=1) | - / - |
-| M3 | - / - | 0.506 (n=1) / 0.683 (n=1) | - / - |
-| M4 | - / - | 0.534 (n=1) / 0.690 (n=1) | - / - |
+| R1 | 0.636 (n=1) | - | 0.606 (n=1) |
+| G1 | 0.585 (n=1) | - | 0.568 (n=1) |
+| G2 | 0.627 (n=1) | - | 0.571 (n=1) |
+| G3 | 0.639 (n=1) | - | 0.584 (n=1) |
+| G4 | 0.592 (n=1) | - | 0.537 (n=1) |
+| G5 | 0.545 (n=1) | - | 0.525 (n=1) |
+| G6 | 0.608 (n=1) | - | 0.543 (n=1) |
+| M2 | - / - | 0.530 (n=1) / 0.626 (n=1) | - / - |
+| M3 | - / - | 0.515 (n=1) / 0.637 (n=1) | - / - |
+| M4 | - / - | 0.573 (n=1) / 0.641 (n=1) | - / - |
 | ref-age | 0.494 (n=1) | - | 0.494 (n=1) |
-| ref-age+site | 0.544 (n=1) | - | 0.544 (n=1) |
-| ref-age+hpv | 0.489 (n=1) | - | 0.489 (n=1) |
-| ref | 0.641 (n=1) | n/a | 0.641 (n=1) |
+| ref-age+site | 0.567 (n=1) | - | 0.567 (n=1) |
+| ref-age+hpv | 0.491 (n=1) | - | 0.491 (n=1) |
+| ref | 0.594 (n=1) | n/a | 0.594 (n=1) |
 <!-- end generated -->
 
 <!-- generated: design-within hecktor22_*_official -->
-| ID | hecktor22_rfs_ct_official | hecktor22_rfs_fused_official | hecktor22_rfs_pet_official |
+| ID | hecktor22_rfs_ct_official (C-index) | hecktor22_rfs_fused_official (C-index) | hecktor22_rfs_pet_official (C-index) |
 |----|---|---|---|
-| F1 | 0.492 (n=1) / 0.578 (n=1) | - / - | 0.567 (n=1) / 0.624 (n=1) |
-| F2 | 0.506 (n=1) / 0.638 (n=1) | - / - | 0.546 (n=1) / 0.606 (n=1) |
-| F3 | 0.520 (n=1) / 0.613 (n=1) | - / - | 0.557 (n=1) / 0.642 (n=1) |
+| F1 | 0.486 (n=1) / 0.586 (n=1) | - / - | 0.591 (n=1) / 0.592 (n=1) |
+| F2 | 0.534 (n=1) / 0.621 (n=1) | - / - | 0.567 (n=1) / 0.573 (n=1) |
+| F3 | 0.539 (n=1) / 0.631 (n=1) | - / - | 0.554 (n=1) / 0.588 (n=1) |
 | T1 | - / - | - / - | - / - |
 | T1-last | - / - | - / - | - / - |
-| R1 | 0.643 (n=1) | - | 0.645 (n=1) |
-| M2 | - / - | 0.518 (n=1) / 0.642 (n=1) | - / - |
-| M3 | - / - | 0.535 (n=1) / 0.641 (n=1) | - / - |
-| M4 | - / - | 0.541 (n=1) / 0.640 (n=1) | - / - |
-| ref-age | 0.452 (n=1) | - | 0.452 (n=1) |
-| ref-age+site | 0.452 (n=1) | - | 0.452 (n=1) |
-| ref-age+hpv | 0.456 (n=1) | - | 0.456 (n=1) |
+| R1 | 0.610 (n=1) | - | 0.603 (n=1) |
+| G1 | 0.565 (n=1) | - | 0.566 (n=1) |
+| G2 | 0.614 (n=1) | - | 0.587 (n=1) |
+| G3 | 0.619 (n=1) | - | 0.606 (n=1) |
+| G4 | 0.597 (n=1) | - | 0.538 (n=1) |
+| G5 | 0.549 (n=1) | - | 0.518 (n=1) |
+| G6 | 0.602 (n=1) | - | 0.554 (n=1) |
+| M2 | - / - | 0.547 (n=1) / 0.601 (n=1) | - / - |
+| M3 | - / - | 0.538 (n=1) / 0.613 (n=1) | - / - |
+| M4 | - / - | 0.568 (n=1) / 0.613 (n=1) | - / - |
+| ref-age | 0.476 (n=1) | - | 0.476 (n=1) |
+| ref-age+site | 0.476 (n=1) | - | 0.476 (n=1) |
+| ref-age+hpv | 0.480 (n=1) | - | 0.480 (n=1) |
 | ref | 0.500 (n=1) | n/a | 0.500 (n=1) |
 <!-- end generated -->
 
-<!-- generated: cindex hecktor22_*_official -->
-| ID | hecktor22_rfs_ct_official | hecktor22_rfs_pet_official |
-|----|---|---|
-| F1 | 0.478 (n=1) / 0.535 (n=1) | 0.559 (n=1) / 0.637 (n=1) |
-| F2 | 0.510 (n=1) / 0.662 (n=1) | 0.484 (n=1) / 0.620 (n=1) |
-| F3 | 0.504 (n=1) / 0.664 (n=1) | 0.584 (n=1) / 0.659 (n=1) |
-| R1 | 0.653 (n=1) | 0.634 (n=1) |
-| ref-age | 0.505 (n=1) | 0.505 (n=1) |
-| ref-age+hpv | 0.502 (n=1) | 0.502 (n=1) |
-| ref-site | 0.621 (n=1) | 0.621 (n=1) |
-<!-- end generated -->
-
-<!-- generated: cindex-within hecktor22_*_official -->
-| ID | hecktor22_rfs_ct_official | hecktor22_rfs_pet_official |
-|----|---|---|
-| F1 | 0.503 (n=1) / 0.556 (n=1) | 0.587 (n=1) / 0.587 (n=1) |
-| F2 | 0.535 (n=1) / 0.631 (n=1) | 0.470 (n=1) / 0.580 (n=1) |
-| F3 | 0.540 (n=1) / 0.618 (n=1) | 0.588 (n=1) / 0.603 (n=1) |
-| R1 | 0.625 (n=1) | 0.622 (n=1) |
-| ref-age | 0.477 (n=1) | 0.477 (n=1) |
-| ref-age+hpv | 0.481 (n=1) | 0.481 (n=1) |
-| ref-site | 0.500 (n=1) | 0.500 (n=1) |
-<!-- end generated -->
-
 <!-- generated: runs hecktor22_rfs_fused_official -->
-| Run | Design | AUROC | Within-centre AUROC |
+| Run | Design | C-index | Within-centre C-index |
 |---|---|---|---|
-| `vit_fused_mean_roi_margin_mean_logreg` |  | 0.709 (n=1) | 0.662 (n=1) |
-| `vit_fused_concat_roi_margin_mean_logreg` |  | 0.701 (n=1) | 0.641 (n=1) |
-| `vit_fused_stack_roi_margin_mean_logreg` |  | 0.698 (n=1) | 0.647 (n=1) |
-| `vit_fused_concat_roi_mean_logreg` | M2 | 0.691 (n=1) | 0.642 (n=1) |
-| `vit_fused_stack_roi_mean_logreg` | M4 | 0.690 (n=1) | 0.640 (n=1) |
-| `vit_fused_mean_roi_mean_logreg` | M3 | 0.683 (n=1) | 0.641 (n=1) |
-| `radiomics_original_fused_stack_logreg` |  | 0.673 (n=1) | 0.652 (n=1) |
-| `radiomics_original_fused_concat_logreg` |  | 0.671 (n=1) | 0.653 (n=1) |
-| `vit_fused_stack_mean_logreg` |  | 0.653 (n=1) | 0.609 (n=1) |
-| `vit_fused_concat_mean_logreg` |  | 0.649 (n=1) | 0.577 (n=1) |
-| `vit_fused_mean_mean_logreg` |  | 0.611 (n=1) | 0.592 (n=1) |
-| `cnn_fused_concat_mean_logreg` |  | 0.541 (n=1) | 0.572 (n=1) |
-| `cnn_fused_stack_roi_mean_logreg` | M4 | 0.534 (n=1) | 0.541 (n=1) |
-| `cnn_fused_stack_roi_margin_mean_logreg` |  | 0.520 (n=1) | 0.537 (n=1) |
-| `cnn_fused_mean_roi_margin_mean_logreg` |  | 0.516 (n=1) | 0.541 (n=1) |
-| `cnn_fused_mean_mean_logreg` |  | 0.513 (n=1) | 0.519 (n=1) |
-| `cnn_fused_concat_roi_mean_logreg` | M2 | 0.506 (n=1) | 0.518 (n=1) |
-| `cnn_fused_mean_roi_mean_logreg` | M3 | 0.506 (n=1) | 0.535 (n=1) |
-| `cnn_fused_stack_mean_logreg` |  | 0.501 (n=1) | 0.514 (n=1) |
-| `cnn_fused_concat_roi_margin_mean_logreg` |  | 0.499 (n=1) | 0.513 (n=1) |
+| `vit_fused_concat_roi_margin_mean_cox` |  | 0.652 (n=1) | 0.612 (n=1) |
+| `vit_fused_mean_roi_margin_mean_cox` |  | 0.642 (n=1) | 0.609 (n=1) |
+| `vit_fused_stack_roi_mean_cox` | M4 | 0.641 (n=1) | 0.613 (n=1) |
+| `vit_fused_stack_roi_margin_mean_cox` |  | 0.640 (n=1) | 0.602 (n=1) |
+| `vit_fused_mean_roi_mean_cox` | M3 | 0.637 (n=1) | 0.613 (n=1) |
+| `radiomics_original_fused_concat_cox` |  | 0.632 (n=1) | 0.615 (n=1) |
+| `radiomics_original_fused_stack_cox` |  | 0.628 (n=1) | 0.616 (n=1) |
+| `vit_fused_concat_roi_mean_cox` | M2 | 0.626 (n=1) | 0.601 (n=1) |
+| `vit_fused_stack_mean_cox` |  | 0.611 (n=1) | 0.595 (n=1) |
+| `vit_fused_mean_mean_cox` |  | 0.593 (n=1) | 0.549 (n=1) |
+| `vit_fused_concat_mean_cox` |  | 0.579 (n=1) | 0.586 (n=1) |
+| `cnn_fused_stack_roi_mean_cox` | M4 | 0.573 (n=1) | 0.568 (n=1) |
+| `cnn_fused_mean_roi_margin_mean_cox` |  | 0.558 (n=1) | 0.576 (n=1) |
+| `cnn_fused_stack_roi_margin_mean_cox` |  | 0.534 (n=1) | 0.545 (n=1) |
+| `cnn_fused_concat_roi_mean_cox` | M2 | 0.530 (n=1) | 0.547 (n=1) |
+| `cnn_fused_concat_roi_margin_mean_cox` |  | 0.524 (n=1) | 0.545 (n=1) |
+| `cnn_fused_mean_mean_cox` |  | 0.522 (n=1) | 0.538 (n=1) |
+| `cnn_fused_stack_mean_cox` |  | 0.521 (n=1) | 0.520 (n=1) |
+| `cnn_fused_concat_mean_cox` |  | 0.516 (n=1) | 0.545 (n=1) |
+| `cnn_fused_mean_roi_mean_cox` | M3 | 0.515 (n=1) | 0.538 (n=1) |
 <!-- end generated -->
 
 ### hecktor2022_rfs_*_official (challenge train/test split, D37)
@@ -1015,6 +1156,50 @@ No results yet.
 
 <!-- generated: design-within hecktor2022_rfs_ct_official hecktor2022_rfs_pet_official -->
 No results yet.
+<!-- end generated -->
+
+### totalseg_*_organs (multi-class organ recognition, D43)
+
+Balanced accuracy, accuracy and macro one-vs-rest AUROC; cells `CNN / ViT`.
+
+<!-- generated: multiclass totalseg_ct_organs* -->
+| ID | totalseg_ct_organs (balanced accuracy) | totalseg_ct_organs (accuracy) | totalseg_ct_organs (macro AUROC) | totalseg_ct_organs_official (balanced accuracy) | totalseg_ct_organs_official (accuracy) | totalseg_ct_organs_official (macro AUROC) |
+|----|---|---|---|---|---|---|
+| F1 | 0.567 ± 0.003 / 0.748 ± 0.005 | 0.561 ± 0.004 / 0.748 ± 0.006 | 0.984 ± 0.000 / 0.995 ± 0.000 | 0.633 (n=1) / 0.819 (n=1) | 0.636 (n=1) / 0.822 (n=1) | 0.991 (n=1) / 0.998 (n=1) |
+| F2 | 0.741 ± 0.005 / 0.910 ± 0.002 | 0.741 ± 0.005 / 0.909 ± 0.002 | 0.991 ± 0.000 / 0.999 ± 0.000 | 0.800 (n=1) / 0.934 (n=1) | 0.799 (n=1) / 0.936 (n=1) | 0.995 (n=1) / 0.999 (n=1) |
+| F3 | 0.756 ± 0.006 / 0.929 ± 0.001 | 0.755 ± 0.006 / 0.928 ± 0.002 | 0.992 ± 0.000 / 0.999 ± 0.000 | 0.806 (n=1) / 0.950 (n=1) | 0.807 (n=1) / 0.950 (n=1) | 0.995 (n=1) / 1.000 (n=1) |
+| R1 | 0.608 ± 0.002 | 0.605 ± 0.002 | 0.989 ± 0.000 | 0.646 (n=1) | 0.646 (n=1) | 0.992 (n=1) |
+| C7 | 0.771 ± 0.004 | 0.771 ± 0.005 | 0.996 ± 0.000 | 0.825 (n=1) | 0.832 (n=1) | 0.998 (n=1) |
+| C8 | 0.944 ± 0.002 | 0.943 ± 0.002 | 1.000 ± 0.000 | 0.956 (n=1) | 0.956 (n=1) | 1.000 (n=1) |
+| C9 | 0.948 ± 0.002 | 0.948 ± 0.002 | 1.000 ± 0.000 | 0.968 (n=1) | 0.967 (n=1) | 1.000 (n=1) |
+| G1 | 0.743 ± 0.005 | 0.744 ± 0.006 | 0.996 ± 0.000 | 0.807 (n=1) | 0.813 (n=1) | 0.997 (n=1) |
+| G2 | 0.898 ± 0.002 | 0.898 ± 0.003 | 0.999 ± 0.000 | 0.926 (n=1) | 0.928 (n=1) | 0.999 (n=1) |
+| G3 | 0.900 ± 0.002 | 0.901 ± 0.002 | 0.999 ± 0.000 | 0.929 (n=1) | 0.929 (n=1) | 0.999 (n=1) |
+| G4 | 0.824 ± 0.003 | 0.820 ± 0.004 | 0.997 ± 0.000 | 0.859 (n=1) | 0.856 (n=1) | 0.998 (n=1) |
+| G5 | 0.884 ± 0.003 | 0.884 ± 0.003 | 0.999 ± 0.000 | 0.909 (n=1) | 0.909 (n=1) | 0.999 (n=1) |
+| G6 | 0.888 ± 0.002 | 0.888 ± 0.002 | 0.999 ± 0.000 | 0.913 (n=1) | 0.914 (n=1) | 0.999 (n=1) |
+<!-- end generated -->
+
+<!-- generated: multiclass totalseg_mri_organs* -->
+| ID | totalseg_mri_organs (balanced accuracy) | totalseg_mri_organs (accuracy) | totalseg_mri_organs (macro AUROC) | totalseg_mri_organs_official (balanced accuracy) | totalseg_mri_organs_official (accuracy) | totalseg_mri_organs_official (macro AUROC) |
+|----|---|---|---|---|---|---|
+| F1 | 0.256 ± 0.009 / 0.572 ± 0.008 | 0.248 ± 0.014 / 0.544 ± 0.015 | 0.849 ± 0.005 / 0.963 ± 0.002 | 0.389 (n=1) / 0.647 (n=1) | 0.357 (n=1) / 0.612 (n=1) | 0.898 (n=1) / 0.976 (n=1) |
+| F2 | 0.440 ± 0.009 / 0.893 ± 0.010 | 0.461 ± 0.007 / 0.907 ± 0.007 | 0.899 ± 0.008 / 0.997 ± 0.001 | 0.545 (n=1) / 0.909 (n=1) | 0.553 (n=1) / 0.927 (n=1) | 0.939 (n=1) / 0.998 (n=1) |
+| F3 | 0.467 ± 0.012 / 0.879 ± 0.014 | 0.483 ± 0.011 / 0.879 ± 0.010 | 0.910 ± 0.006 / 0.996 ± 0.001 | 0.555 (n=1) / 0.916 (n=1) | 0.568 (n=1) / 0.920 (n=1) | 0.943 (n=1) / 0.999 (n=1) |
+| R1 | 0.471 ± 0.012 | 0.509 ± 0.009 | 0.955 ± 0.003 | 0.523 (n=1) | 0.561 (n=1) | 0.969 (n=1) |
+| B1 | 0.523 ± 0.011 | 0.492 ± 0.019 | 0.956 ± 0.005 | 0.573 (n=1) | 0.554 (n=1) | 0.973 (n=1) |
+| B2 | 0.837 ± 0.005 | 0.858 ± 0.004 | 0.995 ± 0.000 | 0.897 (n=1) | 0.907 (n=1) | 0.998 (n=1) |
+| B3 | 0.824 ± 0.010 | 0.832 ± 0.007 | 0.994 ± 0.001 | 0.880 (n=1) | 0.884 (n=1) | 0.997 (n=1) |
+| B8 | 0.839 ± 0.005 | 0.861 ± 0.005 | 0.996 ± 0.001 | 0.895 (n=1) | 0.906 (n=1) | 0.998 (n=1) |
+| C7 | 0.694 ± 0.010 | 0.663 ± 0.010 | 0.983 ± 0.001 | 0.740 (n=1) | 0.711 (n=1) | 0.988 (n=1) |
+| C8 | 0.943 ± 0.008 | 0.944 ± 0.008 | 0.999 ± 0.000 | 0.962 (n=1) | 0.953 (n=1) | 1.000 (n=1) |
+| C9 | 0.935 ± 0.007 | 0.929 ± 0.008 | 0.999 ± 0.000 | 0.946 (n=1) | 0.937 (n=1) | 0.999 (n=1) |
+| G1 | 0.506 ± 0.017 | 0.482 ± 0.010 | 0.952 ± 0.005 | 0.561 (n=1) | 0.532 (n=1) | 0.969 (n=1) |
+| G2 | 0.770 ± 0.021 | 0.778 ± 0.027 | 0.983 ± 0.004 | 0.832 (n=1) | 0.846 (n=1) | 0.992 (n=1) |
+| G3 | 0.768 ± 0.018 | 0.772 ± 0.015 | 0.983 ± 0.002 | 0.838 (n=1) | 0.839 (n=1) | 0.992 (n=1) |
+| G4 | 0.579 ± 0.013 | 0.551 ± 0.011 | 0.963 ± 0.003 | 0.688 (n=1) | 0.647 (n=1) | 0.975 (n=1) |
+| G5 | 0.750 ± 0.008 | 0.747 ± 0.007 | 0.982 ± 0.002 | 0.821 (n=1) | 0.805 (n=1) | 0.990 (n=1) |
+| G6 | 0.753 ± 0.011 | 0.744 ± 0.011 | 0.983 ± 0.001 | 0.812 (n=1) | 0.799 (n=1) | 0.990 (n=1) |
 <!-- end generated -->
 
 ### kits_liver
@@ -1226,6 +1411,12 @@ None yet.
   lxbelwahoo (official blocks only, its outputs/ being partial).
 
 ### 2026-11-26
+- TotalSegmentator CT/MRI organ recognition (issue #4, D43): tasks `totalseg_ct_organs` (98
+  classes) and `totalseg_mri_organs` (50) and their `_official` variants. `prepare` stores
+  whole scans at 1 mm with a merged label map (scan layout); `extract` cuts each organ's
+  192³ crop at extract time; the probe is a multinomial logistic regression scored by
+  balanced accuracy, accuracy and macro AUROC (`multiclass` generated block). Other
+  commands refuse organ tasks. Unit-tested on synthetic scans; to run on the host.
 - DINOv2 2D baseline (D38) on `lld_mmri_malignant_delay` (host run 2026-11-25): axial ROI
   mean (B2) 0.899 ± 0.018, above the nnFoundation ViT ROI mean (F2) 0.867 ± 0.014 on all
   5 splits (+0.006 to +0.069) and above radiomics R1 0.823. Three planes (B5) 0.866, level
@@ -1308,7 +1499,7 @@ None yet.
   `lld_mmri_malignant_delay`, ViT, fold 0, 52 GB on GPU 0. accelerate's "--mixed_precision
   was set to 'no'" warning is harmless (glovita sets bf16 on its Accelerator); the launcher
   now passes `--mixed_precision bf16`.
-- Light fine-tuning of the slice encoders (D43, rows L1-L9): AnyMC3D reimplemented
+- Light fine-tuning of the slice encoders (D48, rows L1-L9): AnyMC3D reimplemented
   (`nnfb-slicetune`), with CLS or ROI-token attention pooling, LoRA or head only, K random
   slices per step. Smoke tests on 6 cases per split here (DINOv2 LoRA with K = 16 and with
   all slices; Curia head-only; Curia-2 LoRA): all run, 1.59M trainable for DINOv2 LoRA,
@@ -1329,7 +1520,14 @@ None yet.
   tokens. Frozen probe of that checkpoint added to the backlog.
 
 ### 2026-11-27
-- Light fine-tuning (D43) of DINOv2 on `lld_mmri_malignant_delay`, 5 splits (host, GPU 1,
+- TotalSegmentator CT on lxbelwahoo: dataset unzipped on the NAS (1228 CT / 616 MRI subjects, linked
+  in the shared data root). Smoke prepare on 4 CT scans: 3 failed in SimpleITK ("ITK only supports
+  orthonormal direction cosines"): their sform directions are off orthonormal by ~2e-4 (in the CT
+  and ~26 of 118 masks per scan). `preprocessing.read_image` now reads such files with nibabel and
+  the nearest orthonormal direction (corner shift < 0.05 mm); nibabel declared as a dependency.
+  Rerun: 4 scans, 124 samples, 79 classes, no failures.
+
+- Light fine-tuning (D48) of DINOv2 on `lld_mmri_malignant_delay`, 5 splits (host, GPU 1,
   three runs in parallel, 2-5 h each). Test AUROC, mean ± std:
   - L2 LoRA + ROI attention, K = 16: 0.907 ± 0.021 (0.918 0.914 0.885 0.881 0.937)
   - L3 head only + ROI attention: 0.903 ± 0.014 (0.913 0.893 0.905 0.882 0.921)
@@ -1349,10 +1547,125 @@ None yet.
   in parallel on GPU 1) took 3.1 h (head only), 6.7 h (LoRA + ROI attention) and 8 h (LoRA +
   CLS attention), including ~10-13 min of case loading.
 
+### 2026-12-01
+- TotalSegmentator organ tasks run on lxbelwahoo. Prepare: CT 1228 scans, 70,976 samples, 98
+  classes; MRI 616 scans, 8,858 samples, 50 classes; no failures, no class excluded (CT took
+  8.6 h, 25 s per scan). `extract` was 4x faster after bounding the ROI dilation (CNN 4.3,
+  ViT 1.7 samples/s). Frozen probes, 5 folds: ViT far ahead of the CNN, and ROI pooling
+  matters most: CT balanced accuracy 0.748 -> 0.929 (ViT F1 -> F3), CNN 0.567 -> 0.756; MRI
+  ViT 0.572 -> 0.893 (F2), CNN 0.256 -> 0.467. Official split (CT 1082 / 57 / 89 scans):
+  ViT F3 0.950 CT, 0.916 MRI. Macro AUROC is near 1 for the ViT (0.996-1.000), so balanced
+  accuracy is the informative metric. Tables generated on lxbelwahoo (organ blocks only).
+- Issue #6 (D44): the 2D slice encoders (DINOv2, Curia, Curia-2) and radiomics R1 now run on
+  the organ tasks, on the organ's 192³ crop mapped back to HU / MR units in memory
+  (`organ_crop_units`). The multiclass blocks show R1, B and C rows once they have results.
+  Unit tests on synthetic scans; host smoke test pending.
+- CT-FM (#7, D45): `modeling/ctfm.py`, models `ctfm` (192³ crop) and `ctfm_native` (CT-FM's
+  24 x 128 x 128 patch at 3 mm), rows G1-G6 in the design, Cox and multiclass grids. Loaded
+  with MONAI (new dependency `monai>=1.4`); the checkpoint header matches `SegResEncoder`
+  exactly. Waiting for the host smoke test.
+- CT-FM merged with #6 (`lluis/dev`): organ tasks now run CT-FM on the physical-unit organ
+  crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.
+
+### 2026-12-17
+- FOMO25 (#11 merged into `lluis/dev`) smoke test on lxbelwahoo with the real weights: 3
+  BraTS T1c and 3 LLD-MMRI T2 cases through all 8 models. Shapes as specified, features
+  finite, orientation matches nibabel's canonical RAS exactly; ~90 ms per 192³ forward,
+  ~3 ms at 64³, peak GPU 1.8 GB. Next: `run_probes.sh` with the 8 models on the 16 MR
+  tasks, then `totalseg_mri_organs` (next step 18).
+- FOMO25 on the 16 MR tasks (H1-H24, lxbelwahoo, all runs finished). The BraTS, BraTS
+  within-centre and UPENN blocks were regenerated from lxbelwahoo; the regenerated blocks keep
+  every earlier cell and add the G and H rows. LLD-MMRI is not regenerated (lxbelwahoo has no
+  F rows; see the note under its block). The MRI organ task is not run yet.
+  - **BraTS (in domain), AUROC:** FOMO25 does not beat the nnFoundation ViT. Best FOMO25
+    cell per sequence 0.820 (T1c, latent ROI), 0.816 (T1n, `mu_modality` ROI), 0.814 (T2f,
+    `mu_modality` whole crop), 0.804 (T2w, `mu_shared` whole crop), against ViT F1
+    0.839-0.877. It is level with CT-FM G1 (0.800-0.826), above the CNN (0.66-0.74) and
+    radiomics (0.76-0.78), and only just above the age reference (0.772). Within-centre the
+    same picture: best FOMO25 0.77-0.79, ViT F1 0.79-0.83, age 0.776.
+  - **The `mu` codes beat the bottleneck:** `mu_shared` (H7-H9, 0.74-0.81), `mu_modality`
+    (H13-H15, 0.73-0.82) and the latent (H19-H21, 0.75-0.82), against the bottleneck
+    (H1-H3, 0.71-0.79). The 1-8 mm information of the earlier stages helps.
+  - **`mu_modality` is not a weak control:** it scores as well as `mu_shared` on every BraTS
+    sequence and on UPENN, so on single-sequence tasks the contrast code still carries the
+    pathology. The disentanglement D47 tested for does not show in these probes.
+  - **The native 64³ view hurts:** on BraTS every native row but one (H16 T1c, 0.777 vs
+    0.775) is below its 192³ row (bottleneck H4-H6 0.60-0.71, latent H22-H24 0.65-0.76). So the field of view matters more than
+    matching the pre-training patch, for InstanceNorm as well (D47's open question, answered
+    for these tasks). The 64³ cut also drops parts of the larger gliomas.
+  - **UPENN OS (C-index):** everything near chance. Best FOMO25 0.607 (T1, latent ROI + 10
+    mm), ViT F3 0.580-0.623, age 0.619. Native bottleneck rows are at 0.49-0.54.
+  - **LLD-MMRI (out of domain):** FOMO25 0.51-0.73, CT-FM 0.57-0.71, both below ViT F2
+    (0.70-0.87) on every phase, and below radiomics R1 (0.69-0.83) except CT-FM on DWI
+    (0.714 vs 0.687).
+  - **Checkpoint config:** the checkpoint's own config confirms the 64³ pre-training patch
+    (D47).
+
 ### 2026-12-16
+- FOMO25 (#10, D47): `modeling/fomo25.py` and `fomo25_net.py`, eight probe-only models (the
+  bottleneck, `mu_shared`, `mu_modality` and their concatenation, each on the 192³ crop and
+  its central 64³), rows H1-H24 in the design, Cox and multiclass grids. MR tasks only. The
+  encoder is vendored in torch (checked against upstream v1.0.1 `unet.py` /
+  `mmunetvae.py`); weights from the GitHub release, pinned by sha256. Version 0.5.0.
+  Waiting for the host smoke test.
+- D46 host rerun (2026-12-11, lxbelwahoo) checked and tables regenerated from its results
+  (only the `upenn_*` and `hecktor22_*` blocks; that clone's outputs are partial). Every
+  survival run is Cox now: UPENN single-sequence C-indices equal the earlier `nnfb-cox`
+  ones (same splits); HECKTOR22 re-prepared, 795 patients, 169 events, new splits. The
+  duplicate `cindex` / `cindex-within` blocks of both tasks are dropped: the `design` /
+  `design-within` blocks show the C-index. Found stale on HECKTOR22 (fit 2026-12-01 /
+  2026-11-19 on the 692-patient splits, 346 test cases per fold): CT-FM runs (G1-G6, both
+  modalities and `_official`) and `covariates_age_hpv_group_cox`. The blends refit their
+  covariates, so they are current. The user reran those on the host the same day
+  (2026-12-16, checked: 398 test cases per fold, 323 official) and the `hecktor22_*` blocks
+  were regenerated again. CT-FM on HECKTOR22: CT 0.57-0.61, PET 0.57-0.59 (official CT G3
+  0.639), below the ViT and level with radiomics; age + HPV + centre 0.603. Results: UPENN, nothing beats age
+  (0.619); HECKTOR22, centre 0.620, ViT CT ROI 0.628, ViT CT + centre 0.657; official split,
+  ViT CT F3 0.663, centre 0.594.
+
 - T1 fold 0 test AUROC (best checkpoint, 249 cases): **0.818** (AP 0.830). Same split: L2
   0.918, L3 0.913, B2 0.912, F2 0.860, R1 0.760, L1 0.752, F1 0.679. Full fine-tuning of
   the ViT (~50 GPU hours) is below its own frozen ROI-mean probe (F2, ~15 min extraction)
   and below every ROI-based run; val (0.908 on 50 cases) overstated it. T1 pools the whole
   crop (CLS token, as in the paper), and lands between F1 and F2. One fold only; `last`
   checkpoint not scored yet.
+
+### 2026-12-10
+- Survival tasks report the C-index only (D46, user's choice). `upenn_os_*` and
+  `hecktor22_rfs_*` are survival-only now (`label` = `event`): probes, radiomics, references
+  and fusion fit Cox models. UPENN stratifies on the former 1-year label, so its 5 splits
+  are unchanged (checked). HECKTOR22 keeps the patients censored before 2 years (~795 with a
+  GTVp instead of 692); the user kept both HECKTOR variants. Code: `nnfb-features fuse`
+  names survival runs `_cox` and stacks Cox risks (M4, `cox_probe.stack_cox_risks`);
+  `nnfb-features combine` refuses survival tasks (use `nnfb-cox combine`); within-centre
+  C-index tables read Cox runs from either command and skip the old AUROC runs; the
+  `adjusted` block is C-index only on survival tasks; `run_probes.sh` adds the centre-only
+  Cox reference. Unit-tested; host rerun in next step 3.
+
+### 2026-12-02
+- CT-FM (D45) on lxbelwahoo. One HECKTOR HPV case through `lighter_zoo`'s own loader gives
+  the same feature map as ours (max abs difference 0.0), so MONAI's default activation and
+  norm are the right ones. Speed on the organ crops, CPU-bound (GPUs near 0 % use):
+  `ctfm` 2.3 / 1.9 samples/s (MRI / CT; CT 70,575 samples in 10.3 h), `ctfm_native`
+  2.9 / 2.15 (CT 9.1 h); Curia-2 3.6 / 1.98 (CT 9.9 h), DINOv2 1.3 (MRI). Probes on every prepared task
+  except `stoic_covid` (its crop links are missing in the shared data root). Results
+  (test AUROC, mean over 5 folds; G1-G3 `ctfm`, G4-G6 `ctfm_native`):
+  - HECKTOR HPV: G1 0.835, level with centre alone (0.839) and above the ViT (0.71-0.77);
+    within-centre only 0.62 (G1) to 0.68 (G6), so most of it is the centre.
+  - HECKTOR 2022 RFS (2-year AUROC): G3 0.640 CT, G6 0.607 PET, about the centre-only
+    reference (0.649) and slightly below the ViT (0.651 CT, 0.658 PET). Within-centre G5
+    0.640 on CT, the best image model there (ViT <= 0.59); on PET below the ViT (G6 0.593
+    vs 0.616). Official split: G6 0.670 PET (ViT 0.690), G3 0.643 CT.
+  - BraTS: G1 0.80-0.83, below the ViT (0.84-0.88, F1) and above radiomics (0.76-0.78).
+  - LLD-MMRI: 0.60-0.71 (best G5 0.714 on DWI), well below the ViT ROI mean (0.70-0.87).
+  - UPENN 1-year OS: 0.52-0.59, below age alone (0.667), like every image model.
+  - STOIC severe: 0.73-0.76.
+  - In most tasks ROI pooling (G2/G3, G5/G6) beats the whole crop (G1/G4); the native
+    72 mm slab (G4-G6) is not better than the 192³ crop.
+- Organ tasks, balanced accuracy over 5 folds (CT / MRI): CT-FM G3 0.900 / G2 0.770, below
+  the ViT (F3 0.929 / F2 0.893) and Curia-2 (C9 0.948 / C8 0.943); DINOv2 B8 0.839 (MRI
+  only); radiomics R1 0.608 / 0.471, the weakest. Organ tables generated on lxbelwahoo
+  (organ blocks only).
+- The binary-task design blocks are not regenerated: their F, R, B and C results are in
+  Valentin's workspace, not in the lxbelwahoo clone where CT-FM ran. Numbers above are
+  quoted from `nnfb-predict table` there.

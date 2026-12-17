@@ -557,7 +557,7 @@ Implements M2-M4 of D14.
 - **Open:** M4's stacker is fitted on val only (64 cases on BraTS, 50 on LLD-MMRI); on small
   tasks (HECKTOR, 10 val cases) it will be noisy. M5 (learned attention) still planned.
 
-## D31. UPENN-GBM overall survival: 1-year label plus time/event, one task per sequence (active, 2026-11-18)
+## D31. UPENN-GBM overall survival: 1-year label plus time/event, one task per sequence (label superseded by D46, 2026-11-18)
 - **Fact:** UPENN-GBM (TCIA NIfTI release on the NAS, `data/raw/UPENN_GBM/`) has pre-operative
   studies `UPENN-GBM-<n>_11` with T1, T1GD, T2 and FLAIR in the BraTS 2021 layout (240 x 240 x
   155 at 1 mm, skull-stripped), expert-corrected tumour masks for some studies and automatic
@@ -602,7 +602,7 @@ Implements M2-M4 of D14.
   `cox_probe.py` / `nnfb-cox` here to avoid a merge clash). Fine-tuning for survival is not
   covered (glovita trains classifiers only).
 
-## D33. Survival-only tasks vs tasks with a binary label plus time/event (active, 2026-11-19)
+## D33. Survival-only tasks vs tasks with a binary label plus time/event (binary-label kind superseded by D46, 2026-11-19)
 Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ours: UPENN
 1-year label, `nnfb-cox`).
 - **Choice:**
@@ -625,7 +625,7 @@ Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ou
   the same pipeline and alphas; fold them into one. Fused survival-only tasks get `_logreg`
   run names from `nnfb-features fuse` although their probe is Cox.
 
-## D34. HECKTOR 2022 recurrence-free survival: 2-year label plus time/event, PET and CT (active, 2026-11-19)
+## D34. HECKTOR 2022 recurrence-free survival: 2-year label plus time/event, PET and CT (label and cohort superseded by D46, 2026-11-19)
 - **Fact:** the HECKTOR 2022 challenge release (NAS, linked as `data/raw/HECKTOR2022/`, the
   three folders Valentin set up) has NIfTI CT (HU), PET (SUV, own grid) and masks on the CT
   grid (1 GTVp, 2 GTVn) for 524 training (7 centres) + 359 test patients (CHB, MDA, USZ), the
@@ -834,7 +834,244 @@ Merges D27 (Valentin: survival probes in `nnfb-features probe`) with D31/D32 (ou
 - **Open:** if 512 px helps, it is unclear whether through finer tokens or the input size;
   the pooling-grid check (backlog, D38) would separate the two.
 
-## D43. Light per-task fine-tuning of the slice encoders: AnyMC3D recipe (active, 2026-11-26)
+## D43. TotalSegmentator organ recognition: scan layout, per-organ samples, multi-class probe (active, 2026-11-26)
+- **Choice:** tasks `totalseg_ct_organs` (TotalSegmentator CT v2.0.1, 1228 scans, 98
+  classes) and `totalseg_mri_organs` (MRI v2.0.0, 616 scans, 50 classes), plus their
+  `_official` variants (D37), as Curia-2's organ-recognition tasks A1/A2: a sample is one
+  (scan, organ) pair, `case_id = <scan>__<organ>`, label = the organ's class. Probe-only.
+  - **Store scans, crop at extract time.** `prepare` writes per scan one z-scored 1 mm image
+    (LPS identity) and one uint8 label map merged from `segmentations/*.nii.gz` (ids =
+    sorted names of the structure set most scans have, + 1; a scan with another set
+    fails; overlapping voxels go to the first name, and the scan's total (native grid) is
+    repeated on its `organs.csv` rows as `overlap_voxels`). `nnfb-features extract` cuts each organ's 192³ crop from the b2nd in
+    memory, centred on the organ's bounding-box centre, padded with the scan's z-scored pad
+    value (CT -1024 HU, MRI 0), and pools `mean` / `roi_mean` / `roi_margin_mean` on the
+    organ's binary mask, plus `roi_inside` (fraction of the organ inside the crop).
+  - **Classes.** CT: the 97 TotalSegmentator v1 names also in v2, plus v2's `heart` (v1's
+    five heart structures and `pulmonary_artery` merged into it) = 98 (ASSUMPTION: Curia-2
+    lists no class set; v1's `face` is not v2's `skull` and is left out). MRI: all 50. The
+    label map keeps every structure; the class set only selects samples. Organs below
+    `MIN_ORGAN_MM3` = 1000 mm³ in the 1 mm map are not samples; a class with no sample is
+    dropped and listed in `dataset.json`. No cap per class.
+  - **Splits** are drawn on scans (5 repeated 40/10/50, unstratified): all samples of a scan
+    share a split. Official: meta.csv's `split` by scan; CT has its own val, MRI gets 20% of
+    its train scans as val.
+  - **Probe:** multinomial logistic regression, balanced class weights, C on val balanced
+    accuracy. Headline metric: balanced accuracy; also accuracy and macro one-vs-rest AUROC
+    over the classes present in test. `<!-- generated: multiclass -->` tables; organ tasks
+    are left out of `design` / `runs` blocks.
+  - Fine-tuning, radiomics, fusion, covariate / group / Cox references and within-centre
+    metrics refuse organ tasks with a clear error.
+- **Why:** both datasets ship expert masks for every structure, so they test our ROI-pooling
+  choices (whole crop vs organ vs organ + 10 mm) on ~100 ROI types at once, cheaply.
+  Storing 192³ crops per sample would be about 3 TB; whole scans are about 100 GB and the
+  crop size or field of view can change without preparing again.
+- **Rejected:** sliding-window whole-scan features pooled per organ (changes the context
+  relative to the crop protocol; windows not centred on the organ); per-sample symlinked
+  images (glovita would centre-crop the scan, not the organ); reusing `group` for the scan
+  (would break group-baseline and the within-centre metrics); val AUROC for model selection
+  (undefined when val lacks a class).
+- **Open:** whether TotalSegmentator scans are in nnFoundation's self-supervised
+  pretraining set (Human Radiome); if so, features have seen these images, though without
+  labels. Probe fitting on ~45k CT samples x 1056 dims x 98 classes may be slow; a cap per
+  class would then be the first lever.
+
+## D44. Organ tasks: 2D slice encoders and radiomics on physical-unit organ crops (active, 2026-12-01)
+Supersedes the radiomics refusal of D43 (and the 2D slice encoders' refusal on organ tasks);
+the rest of D43 stands.
+- **Choice:** the 2D slice encoders (DINOv2, Curia, Curia-2; B and C rows, D38-D42) and the
+  radiomics baseline (R1) run on the organ tasks (D43). Both need intensities in physical
+  units (CT windows, fixed radiomics bin width), while organ tasks store only z-scored whole
+  scans. The organ's 192³ crop is cut in memory as for the 3D encoders and mapped back with
+  the scan's `scans.csv` statistics, `z * std + mean`, padded with the task's `pad_value`
+  (CT -1024 HU, MR 0) outside the scan (`features.organ_crop_units`). Only pooled features
+  (`features/<model>/`) and radiomics values (`radiomics/original/`) are written.
+  - **Slice encoders:** same poolings as on other tasks (plain and `_l2`, D39) plus
+    `roi_inside`, on the organ mask of the crop.
+  - **Radiomics:** 107 original features in the organ mask of the same 192³ crop at 1 mm, so
+    an organ larger than the crop is truncated for every method alike. One worker job per
+    scan reads the scan lazily and writes one JSON per sample.
+  - **Probe:** the multinomial organ probe (D43); radiomics `--corr-threshold` is allowed,
+    `--classifier enet` is refused (the organ probe has no elastic net).
+  - `<!-- generated: multiclass -->` blocks show R1, B and C rows when they have results;
+    F1-F3 are always shown.
+- **Why:** organ recognition has the same comparison rows as the other tasks, at no disk
+  cost: the inverse z-score is exact up to float32 rounding (well below 1e-3 HU).
+- **Rejected:** storing the scans again in HU / MR units (another ~183 GB); storing organ
+  crops (~3 TB); radiomics on the whole organ in the full scan (would differ from the crop
+  every encoder sees when the organ is larger than 192 mm).
+- **Open:** run time on CT (~71k samples): ~0.3-0.7 s per sample per slice encoder, so
+  7-14 h per model; radiomics hours on CPU. A cap per class (backlog) is the lever if needed.
+
+## D45. CT-FM: a second 3D foundation model as a frozen encoder (active, 2026-12-01)
+- **Choice:** models `ctfm` and `ctfm_native`: CT-FM (Pai et al., arXiv:2501.09001; MONAI
+  `SegResEncoder`, 77.8M parameters, SimCLR-style intra-sample contrastive pre-training on
+  148k CT scans), weights `project-lighter/ct_fm_feature_extractor@527b0d1c` (Apache-2.0,
+  not gated), loaded with MONAI and `strict=True` (code `modeling/ctfm.py`). Probe-only,
+  float32, last-stage map (512 channels, stride 16) pooled as F1-F3 (and per named ROI).
+  Rows G1-G3 (`ctfm`) and G4-G6 (`ctfm_native`), one value per cell.
+  - **Inputs** from the QC crops in physical units, mapped to [0, 1]: CT clip
+    [-1024, 2048] HU (CT-FM's own `ScaleIntensityRange`), PET SUV [0, 20], MR per-volume
+    0.5-99.5 percentiles over the whole crop, padding included, as for the 2D encoders (PET
+    and MR are out of domain; ASSUMPTION). No reorientation: our
+    (z, y, x) LPS arrays are CT-FM's SPL axis order. No `CropForeground`: fixed crops, as
+    for every model.
+  - `ctfm`: the 192³ crop at 1 mm, map (512, 12, 12, 12).
+  - `ctfm_native`: CT-FM's pre-training patch, 24 x 128 x 128 voxels of 3 x 1 x 1 mm: the
+    central 72 x 128 x 128 mm of the crop (the window is applied to the whole crop first),
+    z averaged over blocks of 3 slices, map (512, 2, 8, 8). ROI poolings use the 1 mm mask
+    of the same region; an ROI outside the slab falls back to the whole view's mean. The
+    ROI + 10 mm is dilated on the whole 192³ mask, then cut to the view, so ROI voxels just
+    outside the slab still count with their margin.
+    ASSUMPTION: z cell boundaries of the 2-cell z axis are approximate (24 -> 2 with
+    stride-2 padding).
+- **Why:** a second 3D radiology foundation model, from a different pre-training recipe
+  (contrastive, not MAE) and data, to tell what in our results is nnFoundation and what is
+  any 3D encoder. The native variant separates "CT-FM is weaker" from "CT-FM sees a
+  field of view and slice thickness it was not trained on".
+- **Rejected:** `lighter_zoo` as a dependency (pulls in jupyter; the checkpoint is plain
+  MONAI `SegResEncoder` weights, all 161 tensors match by name and shape); resampling the
+  original scans to 3 mm for the native view (needs the raw scans; the crop is already
+  centred on the ROI); sliding-window aggregation over the 192³ crop for the native
+  variant (one forward pass per sample, as for every model); fine-tuning (glovita cannot
+  load it).
+- **Organ tasks** (D43, D44): the organ's 192³ crop in physical units
+  (`organ_crop_units`, as for the 2D slice encoders), then the same window, view and
+  poolings, plus `roi_inside` (fraction of the organ inside the 192³ crop, as for every
+  encoder). Rows G1-G6 in the `multiclass` blocks.
+- **Open:** whether the 72 mm slab loses too much context for large ROIs (lungs, liver). Where each
+  cell looks: on a random-init `SegResEncoder`, input gradients put output cell j's centre
+  near voxel 16j (stride-2 convs, kernel 3, padding 1), about half a cell (~8 mm) off the
+  [16j, 16j + 16) block that `cell_weights` assumes; in `ctfm_native` both z cells see most
+  of the slab, so ROI weighting along z is close to uninformative there. Likely the same
+  for the nnFoundation CNN; a check with the real weights would settle both. The
+  checkpoint's `config.json` sets only the 4 shape arguments, so activation, norm and kernel
+  size are MONAI's defaults; strict loading cannot check those (no parameters). The host
+  smoke test compares a few feature maps with `lighter_zoo`'s own loader once.
+- **Checked (2026-12-02):** one HECKTOR HPV case through `lighter_zoo`'s loader gives the
+  same map as ours (max abs difference 0.0), so the MONAI defaults are CT-FM's. Extraction is
+  CPU-bound: 1.9-2.3 samples/s (`ctfm`), 2.15-2.9 (`ctfm_native`) on the organ crops.
+  Results in `progress.md` (log 2026-12-02): below the nnFoundation ViT on most tasks; the
+  native slab is not better than the 192³ crop. The slab question above stays open.
+
+## D46. Survival tasks report the C-index only: UPENN OS and HECKTOR22 RFS become survival-only (active, 2026-12-10)
+Supersedes the binary labels of D31 (UPENN, survived 1 year) and D34 (HECKTOR22, recurrence
+within 2 years), and the second kind of task in D33 (binary label plus time/event).
+- **Choice:**
+  - Every survival task is survival-only (D27, D33): `label` = `event`, every probe is a
+    ridge Cox model (runs `_cox`), and every table shows the C-index (plus the within-centre
+    C-index, D35, where there are centres). No AUROC on a clinical horizon any more.
+  - `upenn_os_*`: `label` = `event` (1 for all: no censoring, D31). The splits stratify on
+    `stratum` = survived 1 year, the former label, so they are **unchanged** (checked: same
+    5 splits) and the earlier `nnfb-cox` results stay valid.
+  - `hecktor22_rfs_*`: `label` = `event` (`Relapse`), `stratum` = centre x event. The
+    2-year landmark filter is dropped: patients censored before 2 years are **kept** (it
+    was there only to define the binary label, and it biases a survival cohort). Expected
+    ~795 patients with a GTVp (was 692), so the crops of the newly included patients, the
+    splits and every result are new. Still differs from `hecktor2022_rfs_*` (D26) by the
+    crop (GTVp vs GTVp ∪ GTVn), the GTVp requirement and its `age` / `hpv` covariates
+    (user's choice: keep both).
+  - Late fusion (`nnfb-features fuse`) on survival tasks: concat and mean fit the Cox
+    probe (`probe_folds` already did), runs are named `..._cox` (D33's open item), and M4
+    stacks the per-modality Cox risks with a Cox model fitted on val (ridge alpha 1, on
+    val-standardised risks; `cox_probe.stack_cox_risks`), the survival analogue of the
+    logistic stacker.
+  - Image + covariate blends: `nnfb-cox combine` (D36); `nnfb-features combine` refuses
+    survival tasks. `run_probes.sh` adds the centre-only Cox reference (`ref-site`,
+    `covariates_group_cox`) on survival-only tasks with centres.
+  - Tables: the within-centre C-index reads Cox runs from either command (`score` or
+    `risk` column, `predict.risk_column`) and skips the old AUROC runs that stay in
+    `outputs/results/`; the `adjusted` block shows only C-index columns on survival-only
+    tasks.
+- **Why:** the user wants one metric for survival everywhere. A horizon label throws away
+  the time to event, needs a cohort cut (D34) and is not what the challenge or the
+  survival literature reports.
+- **Rejected:** keeping the binary tasks and only hiding their AUROC blocks (fused tasks
+  would still have no C-index, and two task kinds would stay in the code); keeping
+  HECKTOR22's 2-year cohort for comparability with its old results (the cut only made sense
+  for the binary label); retiring `hecktor22_rfs_*` in favour of `hecktor2022_rfs_*`.
+- **Open:** the two Cox implementations of D33 (`survival.fit_cox_probe`,
+  `cox_probe.fit_cox`) are still both in use (probes vs `nnfb-cox` combine and stacking).
+  Old `_logreg` AUROC results of these tasks stay on disk but leave the docs. UPENN's
+  C-index has no censoring (D31's open point still applies).
+
+## D47. FOMO25: a brain-MRI foundation model as a frozen encoder, four feature types (active, 2026-12-16)
+- **Choice:** eight probe-only models from FOMO25 (team FOMO2JOMO, Gordaliza, Banus et al.,
+  arXiv:2601.13166; `jbanusco/fomo25` release v1.0.1), a multi-modal U-Net VAE pre-trained
+  on FOMO-60K (~60k skull-stripped brain MRI scans, masked and cross-sequence
+  reconstruction, 64³ patches, bf16-mixed). Code `modeling/fomo25.py` (specs, inputs) and
+  `modeling/fomo25_net.py` (network). Four feature types x two inputs, rows H1-H24, one
+  value per cell:
+  - `fomo25` / `_native` (H1-H6): the encoder's last stage, 512 channels at stride 16, the
+    analogue of the other 3D models.
+  - `fomo25_shared` / `_native` (H7-H12): `mu_shared`, 256 channels, the code pre-training
+    pulls together across two sequences of a session (anatomy, pathology).
+  - `fomo25_modality` / `_native` (H13-H18): `mu_modality`, 256 channels, the contrast code.
+    A control: on a single-sequence task it should carry little.
+  - `fomo25_latent` / `_native` (H19-H24): `[mu_shared, mu_modality]`, 512 channels, what
+    the decoder rebuilds each sequence from.
+  - The `mu` heads as upstream (`mmunetvae.py`): the 5 stage outputs average-pooled to the
+    bottleneck grid, concatenated in stage order (992 channels), 1x1 conv to 256. Means,
+    never sampled. The grid is the bottleneck's, so the poolings are the same as F1-F3.
+- **Inputs:** the QC crop in MR units (organ tasks: the physical-unit organ crop, D44),
+  scaled as in pre-training (yucca): foreground = voxels above the volume minimum, clipped at
+  the foreground 99th percentile, then `(x - min) / (p99 - min)` with background 0.
+  ASSUMPTION: the min-max runs from the volume minimum, not the foreground minimum; for our
+  crops (padding = volume minimum or 0) the two differ by at most the foreground's lowest
+  intensity. "Above the minimum" allows 1e-5 of the intensity range: organ crops mapped back
+  from z-scores (`organ_crop_units`) bring the in-scan background back a float32 round-off
+  away from the exact pad value, which would otherwise count the padding as foreground and
+  shift the 99th percentile (~9% on a synthetic scan). NaN voxels count as background.
+  The (z, y, x) LPS crop is fed as (x, y, z) RAS (transpose, flip x and y), and
+  the map comes back to (z, y, x) LPS, so poolings use our masks unchanged. No resampling
+  (crops are 1 mm), no skull-stripping (BraTS and UPENN crops are skull-stripped already).
+  - 192³ crop: map (C, 12, 12, 12).
+  - `_native`: the central 64³ (the pre-training patch), normalised on the whole crop first,
+    map (C, 4, 4, 4). ROI poolings use the mask of the same 64³; the ROI + 10 mm is dilated on
+    the whole crop, then cut (as `ctfm_native`, D45). ASSUMPTION: 64 mm still covers most of
+    a glioma; larger ROIs are cut, which is part of the comparison.
+- **Weights:** a GitHub release asset has no revision pinning, so `weights.RELEASE_MODELS`
+  pins the file by sha256 (`15263929…`, the release API's digest). `get_release_model`
+  downloads to a temporary file of its own (the 8 models may start in parallel) and renames
+  it only once the checksum matches (a mismatch
+  deletes it and raises; a local copy with the wrong checksum is downloaded again). The
+  Lightning checkpoint (227 MB, mostly optimiser state) is read with
+  `torch.load(weights_only=True)`; the 40 encoder and 4 `mu` head tensors load strictly,
+  the decoder and log-variance heads are ignored. bf16 autocast on CUDA, float32 on CPU.
+  The authors cleared the use of the model for this benchmark (the repo has no LICENSE
+  file; its `pyproject.toml` says MIT).
+- **MR tasks only:** `extract` refuses CT and PET tasks (the encoder only saw MRI) before
+  writing anything. Brain tasks (BraTS, UPENN) are in domain; LLD-MMRI and the MRI organ
+  task test it out of domain.
+- **Why:** the first MRI-specific encoder in the benchmark: does an in-domain MRI model beat
+  the nnFoundation ViT on brain MRI? The bottleneck is the like-for-like comparison; the
+  latent codes are what pre-training actually shaped (the raw bottleneck has no loss of its
+  own), and `mu_*` carry 1-8 mm information from the earlier stages. `mu_modality` tests
+  whether the disentanglement happened. The native view tests the field of view:
+  InstanceNorm has no running statistics, so a 192³ crop with much background is a
+  different statistic from pre-training.
+- **Rejected:** the upstream package as a dependency (`fomo-code`: yucca, nnunetv2,
+  lightning, wandb, `numpy<2`); one pass writing all four feature types (would need a
+  multi-output extract loop; a pass is 0.1-0.3 s); the decoder, the log-variances and the
+  raw 992-channel concatenation; tiling over the 192³ crop; fine-tuning (glovita cannot
+  load it); CT and PET tasks.
+- **Open:** 16 mm cells are coarse for small ROIs (tiling is a follow-up).
+- **Checked (2026-12-17):** host smoke test on lxbelwahoo with the real weights, 3 BraTS
+  (T1c) and 3 LLD-MMRI (T2) cases, all 8 models: map shapes as specified, all finite;
+  `to_ras` of each QC crop equals nibabel's canonical RAS array of the same NIfTI (the
+  orientation FOMO25's preprocessing uses). ~90 ms per 192³ forward, ~3 ms per 64³ (H100,
+  bf16), peak GPU memory 1.8 GB. Feature spread by type: `mu_shared` std ~1.2-1.35, latent
+  ~0.85-0.96, `mu_modality` ~0.17, bottleneck ~0.11-0.14 (0.09 native).
+- **Checked (2026-12-17), pre-training patch:** the checkpoint's own `hyper_parameters.config`
+  says `patch_size (64, 64, 64)`, so `_native` = 64³ stands. Upstream disagrees with itself:
+  `run_pretraining.sh` and `pretrain.py` use 64, the README's example commands use 96; the
+  checkpoint settles it. Same config: `mmunetvae`, 100 epochs, `mask_ratio` 0.2,
+  `mask_patch_size` 4, `augmentation_preset` none, bf16-mixed, batch 4, AdamW 1e-4. It also
+  records `train_dataset_size` 10,068 (val 1,119): one epoch is ~10k samples, not ~60k
+  scans; what a sample is (scan or session pair) is not recorded.
+
+## D48. Light per-task fine-tuning of the slice encoders: AnyMC3D recipe (active, 2026-11-26; numbered D43 on `valentin/dev`, renumbered D48 when
+merging main, whose D43 is the organ tasks)
 - **Choice:** `nnfb-slicetune train <task> --model dinov2|curia|curia2 --pooling ...`
   (`modeling/slice_finetune.py`). A reimplementation of AnyMC3D (Liu et al., CVPR 2026,
   arXiv 2512.12887), per task and per fold, on the same QC crops, slice preprocessing

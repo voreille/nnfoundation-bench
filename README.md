@@ -18,13 +18,16 @@ uv run nnfb-train kits_liver --model cnn --fold 0 --gpus 0   # add --scratch for
 uv run nnfb-predict predict kits_liver --model cnn --fold 0
 uv run nnfb-features extract kits_liver --model cnn       # frozen encoder, pooled features
 uv run nnfb-features probe kits_liver --model cnn         # logistic-regression probe per pooling
+uv run nnfb-features extract stoic_severe --model ctfm    # other frozen encoders: dinov2, curia*, ctfm[_native]
+uv run nnfb-features extract brats_gbm_t1c --model fomo25_shared  # FOMO25, MR only: fomo25[_shared|_modality|_latent][_native]
 uv run nnfb-predict summarize kits_liver                  # mean/std test AUROC over folds
 uv run nnfb-radiomics extract kits_liver                  # pyradiomics baseline in the ROI
 uv run nnfb-radiomics probe kits_liver --corr-threshold 0.9  # or --classifier enet
 uv run nnfb-predict covariate-baseline kits_liver --column age  # reference from covariates alone
 uv run nnfb-features fuse task_a task_b --name fused --model vit  # late fusion across modalities
-uv run nnfb-cox probe upenn_os_t1gd --model vit          # Cox probe, C-index (survival tasks)
-uv run nnfb-cox probe hecktor22_rfs_pet --model covariates --column age --column hpv
+uv run nnfb-features probe upenn_os_t1gd --model vit     # survival task: Cox probe, C-index
+uv run nnfb-predict covariate-baseline hecktor22_rfs_pet --column age --column hpv  # Cox too
+uv run nnfb-cox combine hecktor22_rfs_pet --model vit --column group  # image + centre (D36)
 uv run nnfb-data prepare hecktor22_rfs_pet_official      # same data, challenge train/test split (D37)
 uv run nnfb-predict table                                 # design grid over all tasks (CNN / ViT)
 uv run pytest && uv run ruff check && uv run ruff format --check
@@ -63,10 +66,26 @@ images are 42 GB (plus 0.1 GB of segmentations for `kits_malignant`).
 | `lld_mmri_malignant_<pre\|arterial\|venous\|delay\|t2\|dwi\|inphase\|outphase>` | LLD-MMRI 2023 (MedSAM2 release), liver MR, one series per task | 498 (266 +) | liver lesion (dataset mask, per series) | malignant vs benign (our assumption) | code + smoke test on 2 cases x 3 phases |
 | `stoic_<severe\|covid>` | STOIC 2021 public training set, chest CT | 2000 | lungs (TotalSegmentator) | `probSevere` / `probCOVID` | code + smoke test on 1 case; download unfinished |
 | `rsna_spine_fracture` | RSNA 2022 cervical spine fracture (Kaggle zip), CT | 2019 | C1-C7 (TotalSegmentator) | `patient_overall` | code + unit tests only; download unfinished |
-| `upenn_os_<t1\|t1gd\|t2\|flair>` | UPENN-GBM (TCIA), pre-operative brain MR, one sequence per task; OS labels placed by hand | 452 (226 survived 1 year; all deceased) | whole tumour (expert mask, else automatic) | 1-year overall survival (AUROC) + time/event for the Cox C-index | probes, Cox, fusion done |
-| `hecktor22_rfs_<pet\|ct>` | HECKTOR 2022 challenge (training + test pooled, 9 centres), PET SUV or CT HU | 692 (134 recur within 2 years; 113 censored before 2 years dropped) | GTVp (challenge mask) | recurrence within 2 years (AUROC) + time/event for the Cox C-index | code + smoke test on 4 cases x 2 modalities |
+| `upenn_os_<t1\|t1gd\|t2\|flair>` | UPENN-GBM (TCIA), pre-operative brain MR, one sequence per task; OS labels placed by hand | 452 (all deceased, no censoring; 226 survived 1 year, used to stratify) | whole tumour (expert mask, else automatic) | overall survival (time, event), C-index (D46) | probes, Cox, fusion done; rerun as survival-only pending |
+| `hecktor22_rfs_<pet\|ct>` | HECKTOR 2022 challenge (training + test pooled, 9 centres), PET SUV or CT HU | ~795 with a GTVp (all with RFS, censored kept, D46) | GTVp (challenge mask) | recurrence-free survival (time, event), C-index (D46) | done on the former 2-year cohort (692); rerun pending |
 | `brats_gbm_<t1c\|t1n\|t2f\|t2w>` | BraTS 2024 post-treatment glioma (Synapse, 5 sites), brain MR, one sequence per task | 632 patients (384 +), earliest scan each | whole tumour (dataset seg, labels 1+2+3) | glioblastoma vs astrocytoma/oligodendroglioma (our assumption) | code + smoke test on 6 cases x 2 sequences |
 | `hecktor2022_rfs_<ct\|pet>` | HECKTOR 2022 training + test (NIfTI), CT or PET (SUV), one task per modality | 827 with RFS (174 relapses), 9 centres | GTVp ∪ GTVn (dataset masks; mask keeps 1 = GTVp, 2 = GTVn) | recurrence-free survival (time, event) | code + smoke test on 5 cases |
+| `totalseg_<ct\|mri>_organs[_official]` | TotalSegmentator CT v2.0.1 / MRI v2.0.0 (Zenodo, placed by hand), expert masks for every structure | 1228 / 616 scans, ~90 / ~40 organ samples per scan | each organ (dataset masks), 192³ crop centred on it at extract time | which organ: 98 (CT) / 50 (MRI) classes, multi-class (Curia-2 A1/A2; CT class set is our assumption) | code + unit tests on synthetic scans; probe-only (D43) |
+
+Organ tasks (`totalseg_*`, D43) are multi-class and probe-only: `prepare` stores whole scans
+at 1 mm with a label map, `nnfb-features extract` cuts each organ's 192³ crop in memory, and
+`nnfb-features probe` reports balanced accuracy, accuracy and macro AUROC. The 2D slice
+encoders (DINOv2, Curia, Curia-2) and radiomics (R1) run on the same crop mapped back to
+HU / MR units in memory (D44). Fine-tuning, fusion and the covariate / centre / Cox
+references refuse them. Probes: `scripts/run_probes.sh totalseg_ct_organs`, or with
+`MODELS="dinov2 curia2"` for slice encoders (radiomics runs unless `RADIOMICS=""`).
+
+FOMO25 (D47), a brain-MRI foundation model, is a frozen encoder for MR tasks only, as eight
+models: four feature types (`fomo25` the bottleneck, `fomo25_shared` / `fomo25_modality` its
+sequence-invariant and contrast codes, `fomo25_latent` both) on the 192³ crop or, with
+`_native`, on its central 64³. Its checkpoint comes from a GitHub release, checked against a
+pinned sha256 on first use. On the host:
+`MODELS="fomo25 fomo25_native fomo25_shared fomo25_shared_native fomo25_modality fomo25_modality_native fomo25_latent fomo25_latent_native" RADIOMICS="" scripts/run_probes.sh brats_gbm_t1c`.
 
 Progress and results: [docs/progress.md](docs/progress.md). Design decisions:
 [docs/decisions.md](docs/decisions.md). See [references/nnfoundation_protocol.md](references/nnfoundation_protocol.md) for

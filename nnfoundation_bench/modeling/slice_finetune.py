@@ -1,4 +1,4 @@
-"""Light per-task fine-tuning of the 2D slice encoders, after AnyMC3D (D43).
+"""Light per-task fine-tuning of the 2D slice encoders, after AnyMC3D (D48).
 
 AnyMC3D (Liu et al., CVPR 2026, arXiv 2512.12887): a frozen 2D foundation model with LoRA
 (rank 8, alpha 16) on the patch embedding and the attention projections, each axial
@@ -41,7 +41,7 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 @app.callback()
 def main() -> None:
-    """Light per-task fine-tuning of the 2D slice encoders (AnyMC3D recipe, D43)."""
+    """Light per-task fine-tuning of the 2D slice encoders (AnyMC3D recipe, D48)."""
 
 
 POOLINGS = ("cls_attention", "roi_attention")

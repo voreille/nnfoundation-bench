@@ -1,4 +1,4 @@
-"""HECKTOR 2022 PET/CT, recurrence within 2 years plus time/event (variant of D26, D34).
+"""HECKTOR 2022 PET/CT recurrence-free survival on the GTVp crop (variant of D26; D34, D46).
 
 Raw data: ``data/raw/HECKTOR2022/`` holds three symlinks to the NAS copy of the challenge
 release (placed by hand, registration-gated):
@@ -15,8 +15,9 @@ NIfTI already: CT in HU, PET in SUV on its own (coarser) grid, masks on the CT g
 for 488 + 339 patients. We pool the challenge's training and test sets (D34).
 
 Variant of ``hecktor2022.py`` (D26, survival-only, all 827 patients, crop on GTVp + GTVn):
-here the crop is centred on GTVp alone, ``label`` is recurrence within 2 years (AUROC) and
+here the crop is centred on GTVp alone (patients without a GTVp are excluded) and
 ``labels.csv`` also has ``age`` and ``hpv`` for the clinical references and blends (D36).
+Survival-only like its parent since D46 (it was recurrence within 2 years, AUROC, D34).
 """
 
 from pathlib import Path
@@ -50,7 +51,6 @@ COHORTS = {
 NUM_WITH_ENDPOINT = 488 + 339
 GTVP = 1
 HPV_COLUMN = "HPV status (0=-, 1=+)"
-HORIZON_DAYS = 730  # 2 years
 MODALITIES = {"PT": ("pet", "PET (SUV)", PET_PAD_VALUE), "CT": ("ct", "CT (HU)", CT_PAD_VALUE)}
 
 
@@ -102,30 +102,23 @@ def download() -> None:
     logger.info(f"HECKTOR 2022: {len(endpoint)} patients with RFS, CT, PET and mask present")
 
 
-def rfs_labels(
-    endpoint: pd.DataFrame, clinical: pd.DataFrame, horizon: int = HORIZON_DAYS
-) -> pd.DataFrame:
+def rfs_labels(endpoint: pd.DataFrame, clinical: pd.DataFrame) -> pd.DataFrame:
     """One row per patient with a recurrence-free survival endpoint.
 
-    ``label`` = recurrence within ``horizon`` days (default 2 years): 1 if ``Relapse`` and
-    ``RFS < horizon``, 0 if ``RFS >= horizon``. ASSUMPTION, our binary view so the AUROC
-    probes apply; patients censored before the horizon without recurrence have no 2-year
-    status and are dropped (also from the Cox probes, so both use one cohort). ``time``
-    (days) and ``event`` (1 = recurrence) feed the Cox probes (D32). ``age`` and ``hpv``
-    (NaN when unknown) are the clinical covariates. ``group`` = centre, ``stratum`` =
-    centre x label; ``official_split`` = the challenge's train/test set (the single fold of
-    the ``_official`` tasks, D37; the repeated splits ignore it).
+    A survival-only task (D27, D46): ``time`` (days, ``RFS``) and ``event`` (1 =
+    recurrence), ``label`` = ``event``, so every probe is a ridge Cox model scored by the
+    C-index. Every patient with an endpoint is kept, censored or not (the former 2-year
+    label dropped those censored before 2 years, D34). ``age`` and ``hpv`` (NaN when
+    unknown) are the clinical covariates. ``group`` = centre, ``stratum`` = centre x event;
+    ``official_split`` = the challenge's train/test set (the single fold of the
+    ``_official`` tasks, D37; the repeated splits ignore it).
     """
     clin = clinical.drop_duplicates("PatientID").set_index("PatientID")
-    time, event = endpoint["RFS"].astype(float), endpoint["Relapse"].astype(int)
-    known = (event == 1) & (time < horizon) | (time >= horizon)
-    if dropped := int((~known).sum()):
-        logger.info(f"{dropped} patients censored before {horizon} days are excluded")
-    e = endpoint[known]
+    e = endpoint
     labels = pd.DataFrame(
         {
             "case_id": e["PatientID"].astype(str),
-            "label": ((e["Relapse"] == 1) & (e["RFS"] < horizon)).astype(int),
+            "label": e["Relapse"].astype(int),
             "time": e["RFS"].astype(float),
             "event": e["Relapse"].astype(int),
             "age": pd.to_numeric(e["PatientID"].map(clin["Age"]), errors="coerce"),
@@ -147,9 +140,9 @@ def make_task(modality: str) -> ClassificationTask:
     return ClassificationTask(
         name=f"hecktor22_rfs_{suffix}",
         source=SOURCE,
-        description=f"HECKTOR 2022 {description}, crop around GTVp, target: recurrence within "
-        "2 years (time/event kept for C-index)",
-        target="recurrence_2y",
+        description=f"HECKTOR 2022 {description}, crop around GTVp, target: recurrence-free "
+        "survival (Cox, C-index)",
+        target="rfs",
         roi="GTVp",
         modality=modality,
         download=download,
