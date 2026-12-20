@@ -335,6 +335,23 @@ def organ_samples(root: Path, cases: list[str]) -> pd.DataFrame:
     return labels.set_index("case_id").loc[cases]
 
 
+def shard_cases(root: Path, cases: list[str], shard: str, organ: bool = False) -> list[str]:
+    """Part ``k`` of ``n`` (``shard`` = "k/n", 1-based) of ``cases``, for running ``n``
+    extract processes side by side. Organ tasks split by scan (one reader per scan), other
+    tasks by case; the split depends only on ``cases``, not on what is already done."""
+    try:
+        k, n = (int(v) for v in shard.split("/"))
+    except ValueError:
+        raise typer.BadParameter(f"--shard {shard!r}: expected k/n, e.g. 2/8") from None
+    if not 1 <= k <= n:
+        raise typer.BadParameter(f"--shard {shard!r}: need 1 <= k <= n")
+    if n == 1:
+        return cases
+    units = organ_samples(root, cases)["scan_id"].tolist() if organ else cases
+    order = {u: i for i, u in enumerate(sorted(set(units)))}
+    return [c for c, u in zip(cases, units, strict=True) if order[u] % n == k - 1]
+
+
 def _organ_cases(root: Path, cases: list[str], units: bool = False):
     """(case, organ crop, organ mask, {roi_inside}) of an organ task: one scan at a time,
     its image read lazily. The crop is z-scored (1, 192^3), padded with the scan's z-scored
@@ -406,6 +423,9 @@ def extract(
         False, help="Also save the full feature map (float16; ViT ~29 MB per case)"
     ),
     overwrite: bool = typer.Option(False, help="Recompute existing features"),
+    shard: Annotated[
+        str, typer.Option(help="Only part k of n (k/n): run n processes, k = 1..n, side by side")
+    ] = "1/1",
 ) -> None:
     """Pool frozen-encoder features of every case of TASK (one forward pass each).
 
@@ -422,12 +442,13 @@ def extract(
         raise typer.Exit(f"{model}: FOMO25 is a brain-MRI encoder, {task} is {modality}, not MR")
     organ = is_organ_task(task)
     root = PROCESSED_DATA_DIR / task
-    cases = sorted(json.loads((root / "labels.json").read_text()))
+    cases = shard_cases(root, sorted(json.loads((root / "labels.json").read_text())), shard, organ)
     out_dir = features_dir(task, model)
     out_dir.mkdir(parents=True, exist_ok=True)
     keys = [p for p in task_poolings(task, model) if p != CONCAT_POOLING]
     todo = [c for c in cases if overwrite or _missing_keys(out_dir / f"{c}.npz", keys)]
-    logger.info(f"{task} / {model}: {len(todo)} of {len(cases)} cases to extract")
+    part = "" if shard == "1/1" else f" (shard {shard})"
+    logger.info(f"{task} / {model}{part}: {len(todo)} of {len(cases)} cases to extract")
     if not todo:
         return
 

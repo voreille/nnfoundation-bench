@@ -118,6 +118,9 @@ code skips work that is already done.
   design grid. `RADIOMICS=""` skips radiomics (MRNet has no ROI). Settings in the header.
 - `scripts/run_slice_encoders.sh` (host only): DINOv2 / Curia / Curia-2, axial and 3 planes,
   on every task that lacks them, whole-crop and ROI probes only; resumable, unattended.
+- `scripts/extract_sharded.sh <task> <model>...` (host only): the same extract split over
+  several processes per GPU (`nnfb-features extract --shard k/n`; organ tasks split by scan),
+  then every slice-encoder probe in parallel, for idle hosts. Settings `PER_GPU`, `THREADS`.
 - `scripts/run_benchmark.sh <task>` (host only) runs download, prepare, every
   pretrained model x fold spread over `GPUS` (`SCRATCH=1` adds random-init baselines),
   then the summary. It skips

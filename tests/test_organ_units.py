@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import SimpleITK as sitk
+import typer
 
 from nnfoundation_bench.modeling import features, slice_features
 from nnfoundation_bench.modeling import radiomics_baseline as rb
@@ -939,3 +940,34 @@ def test_radiomics_cli_runs_on_organ_tasks(tmp_path, monkeypatch):
         "s0001__liver",
         "s0001__spleen",
     ]
+
+
+def test_sharded_extract_covers_every_sample_once_and_keeps_each_scan_in_one_shard(
+    tmp_path, monkeypatch
+):
+    """``--shard k/n`` processes together extract each sample exactly once, split by scan."""
+    _patch_dirs(tmp_path, monkeypatch)
+    root = tmp_path / "processed" / CT_TASK
+    cases, _ = _write_physical_layout(root, CT_TASK, "CT", n_scans=3)
+    fake, _ = _install_fake_slice_encoder(monkeypatch)
+    out = root / "features" / "dinov2"
+    seen = {}
+    for k in (1, 2):
+        before = {p.stem for p in out.glob("*.npz")} if out.exists() else set()
+        features.extract(CT_TASK, model="dinov2", device="cpu", save_maps=False,
+                         overwrite=False, shard=f"{k}/2")  # fmt: skip
+        seen[k] = {p.stem for p in out.glob("*.npz")} - before
+    assert seen[1] and seen[2] and not seen[1] & seen[2]
+    assert seen[1] | seen[2] == set(cases) and len(fake.volumes) == len(cases)
+    scans = [{c.split("__")[0] for c in part} for part in seen.values()]
+    assert not scans[0] & scans[1]
+
+
+@pytest.mark.parametrize("shard", ["0/2", "3/2", "2", "a/b"])
+def test_extract_refuses_a_bad_shard(tmp_path, monkeypatch, shard):
+    _patch_dirs(tmp_path, monkeypatch)
+    _write_physical_layout(tmp_path / "processed" / CT_TASK, CT_TASK, "CT")
+    _install_fake_slice_encoder(monkeypatch)
+    with pytest.raises(typer.BadParameter):
+        features.extract(CT_TASK, model="dinov2", device="cpu", save_maps=False,
+                         overwrite=False, shard=shard)  # fmt: skip
