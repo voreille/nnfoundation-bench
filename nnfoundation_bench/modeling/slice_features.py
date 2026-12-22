@@ -72,6 +72,8 @@ SLICE_ENCODERS = {
     "curia2_512": SliceEncoder(
         "curia2", ("axial",), **{**_CURIA, "size": CURIA_HIGH_RES}, clip_min=-1000.0
     ),
+    "dinov2_base": SliceEncoder("dinov2_base", ("axial",)),  # ViT-B, as Curia (D49)
+    "dinov2_base_3p": SliceEncoder("dinov2_base", THREE_PLANES),
 }
 
 

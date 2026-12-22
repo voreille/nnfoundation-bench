@@ -220,7 +220,7 @@ def test_fomo25_models_are_the_eight_specs_and_feature_models():
     # Appended after the existing frozen encoders, whose order is unchanged.
     existing = (
         "cnn", "vit", "dinov2", "dinov2_3p", "curia", "curia_3p", "curia2", "curia2_3p",
-        "curia_512", "curia2_512", "ctfm", "ctfm_native",
+        "curia_512", "curia2_512", "dinov2_base", "dinov2_base_3p", "ctfm", "ctfm_native",
     )  # fmt: skip
     models = tuple(features.FEATURE_MODELS)
     assert models[: len(existing)] == existing
@@ -755,12 +755,12 @@ H_RUNS = {
 }
 DESIGN_ROWS_BEFORE = [
     "F1", "F2", "F3", "F5", "F6", "F7", "T1", "T1-last", "R1", "B1", "B2", "B3", "B4", "B5",
-    "B6", "B8", "B9", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12",
+    "B6", "B8", "B9", "B10", "B11", "B12", "B13", "B14", "B15", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12",
     "C13", "C14", "C15", "C16", "C17", "C18", "G1", "G2", "G3", "G4", "G5", "G6", "M2", "M3",
     "M4", "ref-age", "ref-age+site", "ref-age+hpv",
 ]  # fmt: skip
 COX_ROWS_BEFORE = [
-    "F1", "F2", "F3", "R1", "B1", "B2", "B3", "B4", "B5", "B6", "B8", "B9", "C1", "C2", "C3",
+    "F1", "F2", "F3", "R1", "B1", "B2", "B3", "B4", "B5", "B6", "B8", "B9", "B10", "B11", "B12", "B13", "B14", "B15", "C1", "C2", "C3",
     "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15", "C16", "C17",
     "C18", "G1", "G2", "G3", "G4", "G5", "G6", "ref-age", "ref-age+hpv", "ref-site",
 ]  # fmt: skip

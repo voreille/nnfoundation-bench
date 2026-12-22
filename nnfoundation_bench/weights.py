@@ -68,6 +68,10 @@ HUB_MODELS = {
     "dinov2": HubModel(
         "facebook/dinov2-with-registers-large", "e4c89a4e05589de9b3e188688a303d0f3c04d0f3"
     ),
+    # The same at ViT-B/14, the size of Curia and Curia-2 (D49).
+    "dinov2_base": HubModel(
+        "facebook/dinov2-with-registers-base", "a1d738ccfa7ae170945f210395d99dde8adb1805"
+    ),
     # Radiology 2D encoders (Raidium, DINOv2 ViT-B on CT and MR slices, D40). Gated with
     # automatic approval: accept the terms on the model page, then log in (`hf auth login`).
     "curia": HubModel("raidium/curia", "9657dc56276bc6c9503ef6f8d060879c8bee482f"),

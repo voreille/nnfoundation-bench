@@ -128,3 +128,33 @@ def test_slice_encoders_also_probe_l2_poolings(tmp_path):
     assert _missing_keys(path, ["roi_mean", "roi_mean_l2"])
     assert not _missing_keys(path, ["roi_mean"])
     assert _missing_keys(tmp_path / "absent.npz", ["roi_mean"])
+
+
+def test_dinov2_base_is_the_vit_b_with_registers_in_rows_b10_to_b15():
+    """DINOv2 ViT-B (D49): pinned hub weights, axial and 3-plane encoders, rows B10-B15."""
+    from nnfoundation_bench.modeling import slice_features
+    from nnfoundation_bench.modeling.predict import (
+        COX_DESIGN_RUNS,
+        DESIGN_RUNS,
+        MULTICLASS_DESIGNS,
+        design_ids,
+    )
+    from nnfoundation_bench.weights import HUB_MODELS
+
+    hub = HUB_MODELS["dinov2_base"]
+    assert hub.repo == "facebook/dinov2-with-registers-base" and len(hub.revision) == 40
+    assert slice_features.SLICE_ENCODERS["dinov2_base"].planes == ("axial",)
+    assert slice_features.SLICE_ENCODERS["dinov2_base_3p"].planes == slice_features.THREE_PLANES
+    for model in ("dinov2_base", "dinov2_base_3p"):
+        assert slice_features.SLICE_ENCODERS[model].weights == "dinov2_base"
+    ids = design_ids()
+    expected = {
+        f"B{10 + 3 * k + i}": f"{m}_frozen_{pool}"
+        for k, m in enumerate(("dinov2_base", "dinov2_base_3p"))
+        for i, pool in enumerate(("mean", "roi_mean", "roi_margin_mean"))
+    }
+    for row, stem in expected.items():
+        assert ids[f"{stem}_logreg"] == row
+        assert MULTICLASS_DESIGNS[row]("logreg") == f"{stem}_logreg"
+        assert COX_DESIGN_RUNS[row]("logreg") == f"{stem}_cox"
+    assert [k for k in DESIGN_RUNS if k.startswith("B")][-6:] == list(expected)

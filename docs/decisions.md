@@ -1120,3 +1120,18 @@ merging main, whose D43 is the organ tasks)
   - Augmentation.
   - Curia's own recipe is a frozen backbone with an attention head, which is the
     head-only rung (L6, L9) rather than LoRA.
+
+## D49. DINOv2 ViT-B as a size-matched baseline for Curia / Curia-2 (active, 2026-12-22)
+- **Choice:** add DINOv2 ViT-B/14 with registers (`facebook/dinov2-with-registers-base`,
+  pinned revision, not gated) as `dinov2_base` (axial) and `dinov2_base_3p` (3 planes),
+  rows B10-B15. Everything else as the ViT-L DINOv2 (D38): 224 px slices, ImageNet
+  normalisation, same windows, poolings and probes. Run on every task with whole-crop and
+  ROI probes, like the other 2D encoders (next step 20).
+- **Why:** with every task covered (2026-12-20), the ViT-L DINOv2 is level with Curia and
+  Curia-2 on MRI and behind them on CT / PET. But Curia and Curia-2 are ViT-B (768-dim
+  features) and our DINOv2 is ViT-L (1024). The ViT-B separates the two effects: radiology
+  pre-training (Curia vs DINOv2 ViT-B) and model size (DINOv2 ViT-B vs ViT-L).
+- **Rejected:** replacing the ViT-L (its results stay, as the stronger natural-image
+  baseline).
+- **Open:** whether DINOv2 ViT-B stays ahead of Curia on MRI. If it does, radiology
+  pre-training does not help MRI at this size.

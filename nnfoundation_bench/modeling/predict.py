@@ -271,6 +271,8 @@ def slice_rows(
     }
 
 
+# DINOv2 ViT-B (B10-B15: axial, 3 planes; D49).
+DINOV2_BASE_MODELS = ("dinov2_base", "dinov2_base_3p")
 # Curia (C1-C6: axial, 3 planes) and Curia-2 (C7-C12), 2D radiology encoders (D40).
 CURIA_MODELS = ("curia", "curia_3p", "curia2", "curia2_3p")
 # Axial slices at 512 px (D42): Curia (C13-C15), Curia-2 (C16-C18).
@@ -306,6 +308,8 @@ DESIGN_RUNS = {
     # B2 and B5 over L2-normalised tokens (D39).
     "B8": lambda p: f"dinov2_frozen_roi_mean_l2_{p}",
     "B9": lambda p: f"dinov2_3p_frozen_roi_mean_l2_{p}",
+    # DINOv2 ViT-B/14, the size of Curia / Curia-2 (D49): axial (B10-B12), 3 planes (B13-B15).
+    **slice_rows("B", DINOV2_BASE_MODELS, first=10),
     **slice_rows("C", CURIA_MODELS),
     **slice_rows("C", CURIA_512_MODELS, first=13),
     **slice_rows("G", CTFM_ROW_MODELS),
@@ -485,6 +489,7 @@ COX_DESIGN_RUNS = {
     **slice_rows("B", ("dinov2", "dinov2_3p"), "cox"),
     "B8": lambda p: "dinov2_frozen_roi_mean_l2_cox",
     "B9": lambda p: "dinov2_3p_frozen_roi_mean_l2_cox",
+    **slice_rows("B", DINOV2_BASE_MODELS, "cox", first=10),
     **slice_rows("C", CURIA_MODELS, "cox"),
     **slice_rows("C", CURIA_512_MODELS, "cox", first=13),
     **slice_rows("G", CTFM_ROW_MODELS, "cox"),

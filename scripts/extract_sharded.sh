@@ -37,7 +37,10 @@ FAILED=0
 
 tasks_of() {  # TASK and the tasks that reuse its features
   echo "$1"
-  case $1 in hecktor22_rfs_ct | hecktor22_rfs_pet | totalseg_*_organs) echo "${1}_official" ;; esac
+  case $1 in
+    hecktor22_rfs_ct | hecktor22_rfs_pet | totalseg_*_organs) echo "${1}_official" ;;
+    stoic_severe) echo stoic_covid ;;  # same 2000 scans: its feature folders are links
+  esac
 }
 
 probe_kind() {  # survival tasks fit Cox probes (D46)
@@ -67,6 +70,13 @@ for model in "${MODELS[@]}"; do
 done
 
 echo "== probes ($(date '+%a %H:%M'))"
+if [[ $TASK == stoic_severe ]]; then
+  for model in $PROBE_MODELS; do
+    dst=$NNFB_DATA_DIR/processed/stoic_covid/features/$model
+    [[ -e $dst || ! -d $NNFB_DATA_DIR/processed/stoic_severe/features/$model ]] \
+      || ln -s "../../stoic_severe/features/$model" "$dst"
+  done
+fi
 pids=() names=()
 for task in $(tasks_of "$TASK"); do
   for model in $PROBE_MODELS; do

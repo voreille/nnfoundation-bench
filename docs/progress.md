@@ -105,6 +105,11 @@ Next steps:
    (CPU-bound); resumable. Results are copied to the shared results folder at the end.
    **Done 2026-12-20** (log): every task has the six models x whole crop and ROI. Next: pick
    one design per model, then the cross-model table (task x model).
+   Added 2026-12-22: DINOv2 ViT-B (`dinov2_base`, `dinov2_base_3p`, B10-B15, D49), the size of
+   Curia / Curia-2, on every task including the 8 LLD-MMRI phases; run with
+   `scripts/extract_sharded.sh <task> dinov2_base dinov2_base_3p`, one task after the other. The
+   proposed designs per model (by validation, 2026-12-22): ROI pooling everywhere, 3
+   planes for the 2D encoders; to confirm once the ViT-B results are in.
 
 ## Backlog
 
