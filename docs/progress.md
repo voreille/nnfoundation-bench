@@ -111,6 +111,8 @@ Next steps:
    proposed designs per model (by validation, 2026-12-22): ROI pooling everywhere, 3
    planes for the 2D encoders; to confirm once the ViT-B results are in. **ViT-B done
    2026-12-23** (log): level with the ViT-L; 3 planes + ROI holds for it too.
+   **Designs fixed 2026-12-23 (D50):** one design per model; tasks x models tables at ROI
+   and at whole crop under Results ("Models at a fixed design").
 
 ## Backlog
 
@@ -636,6 +638,91 @@ tokens: fine for frozen inference, too large to fine-tune.
 Test AUROC, mean ± std over the 5 repeated 40/10/50 splits unless noted. The tables are
 generated blocks (`uv run nnfb-predict table --update docs/progress.md`); the comments
 under them are written by hand.
+
+### Models at a fixed design (D50)
+
+One design per model, chosen on validation (D50), so the models can be compared task by
+task: ROI pooling, 3 planes for the 2D encoders, the 192³ crop for CT-FM and the
+[mu_shared, mu_modality] latent for FOMO25 (MR tasks only). Bold: best mean of the row.
+Metrics differ by task (AUROC unless the task says otherwise); radiomics has no whole-crop
+variant.
+
+**ROI** (the chosen designs):
+
+<!-- generated: models roi hecktor_hpv_pet_gtvp brats_gbm_t* upenn_os_t* upenn_os_flair hecktor22_rfs_ct hecktor22_rfs_pet hecktor22_rfs_*_official stoic_* lld_mmri_* totalseg_* -->
+| Task | CNN (F2) | ViT (F2) | Radiomics (R1) | DINOv2 ViT-L (B5) | DINOv2 ViT-B (B14) | Curia (C5) | Curia-2 (C11) | CT-FM (G2) | FOMO25 (H20) |
+|---|---|---|---|---|---|---|---|---|---|
+| brats_gbm_t1c | 0.689 ± 0.031 | 0.851 ± 0.013 | 0.778 ± 0.046 | 0.864 ± 0.026 | **0.878 ± 0.027** | 0.857 ± 0.015 | 0.854 ± 0.019 | 0.767 ± 0.021 | 0.820 ± 0.018 |
+| brats_gbm_t1n | 0.668 ± 0.028 | 0.844 ± 0.015 | 0.756 ± 0.018 | 0.862 ± 0.028 | **0.863 ± 0.023** | 0.832 ± 0.019 | 0.833 ± 0.019 | 0.730 ± 0.034 | 0.789 ± 0.031 |
+| brats_gbm_t2f | 0.730 ± 0.022 | **0.847 ± 0.013** | 0.756 ± 0.020 | 0.831 ± 0.009 | 0.839 ± 0.017 | 0.827 ± 0.022 | 0.819 ± 0.025 | 0.756 ± 0.029 | 0.804 ± 0.017 |
+| brats_gbm_t2w | 0.661 ± 0.053 | 0.817 ± 0.029 | 0.759 ± 0.018 | 0.879 ± 0.021 | **0.886 ± 0.020** | 0.841 ± 0.019 | 0.835 ± 0.019 | 0.700 ± 0.021 | 0.753 ± 0.037 |
+| hecktor22_rfs_ct (C-index) | 0.501 ± 0.017 | **0.628 ± 0.024** | 0.586 ± 0.026 | 0.600 ± 0.039 | 0.589 ± 0.023 | 0.578 ± 0.066 | 0.607 ± 0.042 | 0.605 ± 0.024 | - |
+| hecktor22_rfs_ct_official (C-index) | 0.512 (n=1) | **0.648 (n=1)** | 0.636 (n=1) | 0.604 (n=1) | 0.632 (n=1) | 0.634 (n=1) | 0.578 (n=1) | 0.627 (n=1) | - |
+| hecktor22_rfs_pet (C-index) | 0.564 ± 0.038 | 0.606 ± 0.010 | 0.601 ± 0.018 | 0.609 ± 0.017 | 0.597 ± 0.026 | **0.637 ± 0.030** | 0.626 ± 0.044 | 0.565 ± 0.018 | - |
+| hecktor22_rfs_pet_official (C-index) | 0.571 (n=1) | 0.596 (n=1) | 0.606 (n=1) | 0.635 (n=1) | 0.592 (n=1) | **0.653 (n=1)** | 0.645 (n=1) | 0.571 (n=1) | - |
+| hecktor_hpv_pet_gtvp | 0.459 ± 0.053 | 0.710 ± 0.058 | 0.744 ± 0.053 | 0.764 ± 0.056 | 0.812 ± 0.036 | **0.845 ± 0.034** | 0.815 ± 0.047 | 0.770 ± 0.066 | - |
+| lld_mmri_malignant_arterial | 0.553 ± 0.033 | 0.746 ± 0.025 | 0.786 ± 0.040 | **0.817 ± 0.014** | 0.794 ± 0.040 | 0.796 ± 0.028 | 0.783 ± 0.013 | 0.636 ± 0.018 | 0.658 ± 0.032 |
+| lld_mmri_malignant_delay | 0.554 ± 0.046 | **0.867 ± 0.014** | 0.823 ± 0.045 | 0.866 ± 0.035 | 0.862 ± 0.035 | 0.860 ± 0.027 | 0.840 ± 0.021 | 0.676 ± 0.027 | 0.680 ± 0.045 |
+| lld_mmri_malignant_dwi | 0.579 ± 0.021 | 0.748 ± 0.034 | 0.687 ± 0.037 | 0.761 ± 0.026 | **0.768 ± 0.034** | 0.760 ± 0.027 | 0.748 ± 0.025 | 0.690 ± 0.025 | 0.632 ± 0.035 |
+| lld_mmri_malignant_inphase | 0.533 ± 0.046 | 0.760 ± 0.028 | 0.739 ± 0.034 | **0.784 ± 0.020** | 0.764 ± 0.051 | 0.771 ± 0.037 | 0.761 ± 0.047 | 0.615 ± 0.027 | 0.601 ± 0.048 |
+| lld_mmri_malignant_outphase | 0.499 ± 0.031 | 0.697 ± 0.022 | 0.709 ± 0.026 | **0.766 ± 0.030** | 0.745 ± 0.039 | 0.739 ± 0.032 | 0.735 ± 0.043 | 0.641 ± 0.029 | 0.615 ± 0.046 |
+| lld_mmri_malignant_pre | 0.558 ± 0.034 | 0.729 ± 0.033 | 0.705 ± 0.035 | **0.762 ± 0.027** | 0.726 ± 0.051 | 0.753 ± 0.035 | 0.732 ± 0.043 | 0.652 ± 0.014 | 0.633 ± 0.045 |
+| lld_mmri_malignant_t2 | 0.570 ± 0.023 | 0.808 ± 0.020 | 0.755 ± 0.037 | 0.814 ± 0.019 | **0.817 ± 0.039** | 0.788 ± 0.031 | 0.769 ± 0.021 | 0.628 ± 0.019 | 0.729 ± 0.024 |
+| lld_mmri_malignant_venous | 0.524 ± 0.024 | 0.837 ± 0.021 | 0.828 ± 0.029 | **0.865 ± 0.023** | 0.852 ± 0.047 | 0.835 ± 0.026 | 0.825 ± 0.032 | 0.668 ± 0.028 | 0.665 ± 0.026 |
+| stoic_covid | 0.698 ± 0.010 | **0.814 ± 0.012** | 0.738 ± 0.013 | 0.755 ± 0.012 | 0.741 ± 0.019 | **0.814 ± 0.009** | 0.808 ± 0.009 | 0.731 ± 0.028 | - |
+| stoic_severe | 0.697 ± 0.035 | 0.778 ± 0.008 | 0.747 ± 0.016 | 0.764 ± 0.011 | 0.766 ± 0.015 | **0.794 ± 0.014** | 0.793 ± 0.015 | 0.754 ± 0.034 | - |
+| totalseg_ct_organs (balanced accuracy) | 0.741 ± 0.005 | 0.910 ± 0.002 | 0.608 ± 0.002 | 0.904 ± 0.001 | 0.896 ± 0.002 | 0.934 ± 0.001 | **0.943 ± 0.001** | 0.898 ± 0.002 | - |
+| totalseg_ct_organs_official (balanced accuracy) | 0.800 (n=1) | 0.934 (n=1) | 0.646 (n=1) | 0.930 (n=1) | 0.921 (n=1) | 0.952 (n=1) | **0.960 (n=1)** | 0.926 (n=1) | - |
+| totalseg_mri_organs (balanced accuracy) | 0.440 ± 0.009 | 0.893 ± 0.010 | 0.471 ± 0.012 | 0.838 ± 0.008 | 0.846 ± 0.009 | 0.926 ± 0.006 | **0.945 ± 0.006** | 0.770 ± 0.021 | 0.616 ± 0.006 |
+| totalseg_mri_organs_official (balanced accuracy) | 0.545 (n=1) | 0.909 (n=1) | 0.523 (n=1) | 0.882 (n=1) | 0.897 (n=1) | 0.951 (n=1) | **0.962 (n=1)** | 0.832 (n=1) | 0.723 (n=1) |
+| upenn_os_flair (C-index) | 0.521 ± 0.015 | 0.588 ± 0.010 | 0.544 ± 0.021 | 0.594 ± 0.021 | **0.604 ± 0.016** | 0.589 ± 0.022 | 0.594 ± 0.013 | 0.552 ± 0.019 | 0.540 ± 0.022 |
+| upenn_os_t1 (C-index) | 0.549 ± 0.025 | 0.598 ± 0.018 | 0.519 ± 0.027 | 0.588 ± 0.019 | 0.594 ± 0.015 | 0.598 ± 0.008 | **0.599 ± 0.015** | 0.559 ± 0.030 | 0.578 ± 0.011 |
+| upenn_os_t1gd (C-index) | 0.526 ± 0.005 | 0.587 ± 0.014 | 0.527 ± 0.021 | 0.593 ± 0.009 | 0.592 ± 0.009 | 0.598 ± 0.012 | **0.603 ± 0.013** | 0.554 ± 0.028 | 0.565 ± 0.024 |
+| upenn_os_t2 (C-index) | 0.542 ± 0.008 | 0.605 ± 0.029 | 0.567 ± 0.013 | 0.622 ± 0.020 | **0.644 ± 0.013** | 0.624 ± 0.015 | 0.614 ± 0.010 | 0.583 ± 0.016 | 0.564 ± 0.023 |
+<!-- end generated -->
+
+**Whole crop** (the same models, mean over the whole 192³ crop):
+
+<!-- generated: models whole hecktor_hpv_pet_gtvp brats_gbm_t* upenn_os_t* upenn_os_flair hecktor22_rfs_ct hecktor22_rfs_pet hecktor22_rfs_*_official stoic_* lld_mmri_* totalseg_* -->
+| Task | CNN (F1) | ViT (F1) | DINOv2 ViT-L (B4) | DINOv2 ViT-B (B13) | Curia (C4) | Curia-2 (C10) | CT-FM (G1) | FOMO25 (H19) |
+|---|---|---|---|---|---|---|---|---|
+| brats_gbm_t1c | 0.728 ± 0.011 | 0.839 ± 0.016 | 0.843 ± 0.019 | **0.866 ± 0.016** | 0.859 ± 0.019 | 0.842 ± 0.015 | 0.824 ± 0.022 | 0.795 ± 0.010 |
+| brats_gbm_t1n | 0.728 ± 0.016 | **0.874 ± 0.015** | 0.832 ± 0.013 | 0.855 ± 0.022 | 0.846 ± 0.009 | 0.841 ± 0.019 | 0.826 ± 0.016 | 0.808 ± 0.018 |
+| brats_gbm_t2f | 0.725 ± 0.027 | **0.852 ± 0.019** | 0.818 ± 0.035 | 0.826 ± 0.027 | 0.850 ± 0.024 | 0.842 ± 0.022 | 0.813 ± 0.021 | 0.813 ± 0.030 |
+| brats_gbm_t2w | 0.730 ± 0.028 | 0.877 ± 0.014 | 0.848 ± 0.018 | 0.866 ± 0.013 | **0.891 ± 0.022** | 0.875 ± 0.023 | 0.800 ± 0.018 | 0.798 ± 0.019 |
+| hecktor22_rfs_ct (C-index) | 0.523 ± 0.035 | 0.583 ± 0.024 | 0.582 ± 0.022 | 0.574 ± 0.010 | 0.573 ± 0.030 | 0.574 ± 0.029 | **0.584 ± 0.021** | - |
+| hecktor22_rfs_ct_official (C-index) | 0.492 (n=1) | 0.565 (n=1) | **0.586 (n=1)** | 0.570 (n=1) | 0.501 (n=1) | 0.518 (n=1) | 0.585 (n=1) | - |
+| hecktor22_rfs_pet (C-index) | 0.542 ± 0.026 | 0.609 ± 0.040 | 0.612 ± 0.024 | **0.619 ± 0.012** | 0.564 ± 0.030 | 0.579 ± 0.018 | 0.565 ± 0.046 | - |
+| hecktor22_rfs_pet_official (C-index) | 0.578 (n=1) | 0.608 (n=1) | **0.634 (n=1)** | 0.596 (n=1) | 0.584 (n=1) | 0.592 (n=1) | 0.568 (n=1) | - |
+| hecktor_hpv_pet_gtvp | 0.514 ± 0.061 | 0.765 ± 0.047 | 0.775 ± 0.047 | 0.822 ± 0.043 | **0.844 ± 0.025** | 0.805 ± 0.018 | 0.835 ± 0.056 | - |
+| lld_mmri_malignant_arterial | 0.546 ± 0.023 | 0.668 ± 0.082 | 0.683 ± 0.099 | 0.672 ± 0.103 | 0.672 ± 0.094 | **0.705 ± 0.078** | 0.612 ± 0.052 | 0.595 ± 0.069 |
+| lld_mmri_malignant_delay | 0.548 ± 0.013 | 0.664 ± 0.060 | **0.722 ± 0.063** | 0.712 ± 0.048 | 0.674 ± 0.085 | 0.708 ± 0.086 | 0.648 ± 0.034 | 0.603 ± 0.039 |
+| lld_mmri_malignant_dwi | 0.546 ± 0.021 | 0.696 ± 0.056 | 0.671 ± 0.103 | 0.681 ± 0.105 | **0.706 ± 0.122** | 0.705 ± 0.118 | 0.646 ± 0.057 | 0.594 ± 0.039 |
+| lld_mmri_malignant_inphase | 0.512 ± 0.031 | 0.703 ± 0.055 | **0.719 ± 0.042** | 0.708 ± 0.030 | 0.662 ± 0.061 | 0.690 ± 0.051 | 0.630 ± 0.046 | 0.591 ± 0.065 |
+| lld_mmri_malignant_outphase | 0.562 ± 0.047 | 0.695 ± 0.062 | **0.751 ± 0.035** | 0.742 ± 0.042 | 0.669 ± 0.075 | 0.699 ± 0.063 | 0.655 ± 0.056 | 0.598 ± 0.035 |
+| lld_mmri_malignant_pre | 0.532 ± 0.057 | 0.693 ± 0.049 | 0.686 ± 0.111 | **0.712 ± 0.036** | 0.656 ± 0.089 | 0.695 ± 0.084 | 0.626 ± 0.044 | 0.641 ± 0.050 |
+| lld_mmri_malignant_t2 | 0.553 ± 0.023 | 0.667 ± 0.056 | 0.646 ± 0.049 | 0.673 ± 0.022 | **0.680 ± 0.034** | 0.663 ± 0.085 | 0.582 ± 0.059 | 0.588 ± 0.048 |
+| lld_mmri_malignant_venous | 0.522 ± 0.031 | 0.640 ± 0.071 | 0.700 ± 0.054 | **0.705 ± 0.020** | 0.697 ± 0.035 | 0.692 ± 0.086 | 0.603 ± 0.049 | 0.596 ± 0.086 |
+| stoic_covid | 0.621 ± 0.014 | 0.787 ± 0.029 | 0.737 ± 0.009 | 0.733 ± 0.008 | **0.812 ± 0.008** | 0.795 ± 0.007 | 0.684 ± 0.033 | - |
+| stoic_severe | 0.656 ± 0.023 | 0.760 ± 0.013 | 0.753 ± 0.015 | 0.751 ± 0.018 | **0.793 ± 0.016** | 0.785 ± 0.012 | 0.752 ± 0.006 | - |
+| totalseg_ct_organs (balanced accuracy) | 0.567 ± 0.003 | 0.748 ± 0.005 | 0.734 ± 0.004 | 0.731 ± 0.004 | 0.775 ± 0.004 | **0.801 ± 0.004** | 0.743 ± 0.005 | - |
+| totalseg_ct_organs_official (balanced accuracy) | 0.633 (n=1) | 0.819 (n=1) | 0.790 (n=1) | 0.781 (n=1) | 0.838 (n=1) | **0.858 (n=1)** | 0.807 (n=1) | - |
+| totalseg_mri_organs (balanced accuracy) | 0.256 ± 0.009 | 0.572 ± 0.008 | 0.505 ± 0.007 | 0.519 ± 0.023 | 0.640 ± 0.012 | **0.690 ± 0.015** | 0.506 ± 0.017 | 0.400 ± 0.015 |
+| totalseg_mri_organs_official (balanced accuracy) | 0.389 (n=1) | 0.647 (n=1) | 0.571 (n=1) | 0.608 (n=1) | 0.700 (n=1) | **0.744 (n=1)** | 0.561 (n=1) | 0.488 (n=1) |
+| upenn_os_flair (C-index) | 0.523 ± 0.009 | 0.588 ± 0.024 | 0.566 ± 0.028 | 0.598 ± 0.023 | 0.575 ± 0.012 | **0.603 ± 0.021** | 0.581 ± 0.024 | 0.558 ± 0.021 |
+| upenn_os_t1 (C-index) | 0.520 ± 0.025 | 0.589 ± 0.024 | 0.588 ± 0.028 | **0.604 ± 0.014** | 0.599 ± 0.025 | 0.601 ± 0.020 | 0.569 ± 0.007 | 0.556 ± 0.019 |
+| upenn_os_t1gd (C-index) | 0.524 ± 0.012 | 0.580 ± 0.017 | 0.591 ± 0.013 | 0.594 ± 0.016 | 0.596 ± 0.021 | **0.600 ± 0.018** | 0.539 ± 0.023 | 0.572 ± 0.029 |
+| upenn_os_t2 (C-index) | 0.554 ± 0.020 | 0.595 ± 0.030 | 0.579 ± 0.019 | 0.592 ± 0.028 | **0.599 ± 0.008** | 0.589 ± 0.033 | 0.549 ± 0.016 | 0.566 ± 0.021 |
+<!-- end generated -->
+
+Reading (2026-12-23): at ROI no model is best everywhere. Best of the row on the 27 tasks:
+DINOv2 ViT-B 7, Curia-2 6, ViT, Curia and DINOv2 ViT-L 5 each (STOIC COVID a tie). By group: the
+DINOv2 encoders lead on BraTS (but T2f: ViT) and LLD-MMRI, Curia / Curia-2 on HECKTOR HPV,
+STOIC, PET RFS and organs, the ViT on CT RFS; UPENN is split between DINOv2 ViT-B and Curia-2.
+The whole crop costs most where the ROI is small in the crop: the best LLD-MMRI score per
+phase drops from 0.76-0.87 to 0.68-0.75, the organs from 0.94 to 0.80 (CT) and 0.95 to 0.69
+(MRI, Curia-2). On BraTS and HPV the best scores of the two poolings are within 0.012, on
+UPENN too except T2 (0.644 ROI, 0.599 whole crop).
 
 ### hecktor_hpv_pet_gtvp
 

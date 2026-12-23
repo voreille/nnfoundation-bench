@@ -1135,3 +1135,21 @@ merging main, whose D43 is the organ tasks)
   baseline).
 - **Open:** whether DINOv2 ViT-B stays ahead of Curia on MRI. If it does, radiology
   pre-training does not help MRI at this size.
+
+## D50. One design per model for the cross-model comparison (active, 2026-12-23)
+- **Choice:** each model is compared at one fixed design: ROI mean pooling (F2, R1, B5,
+  B14, C5, C11, G2, H20) with 3 planes for the 2D encoders (DINOv2 ViT-L / ViT-B, Curia,
+  Curia-2), the 192³ crop for CT-FM and the [mu_shared, mu_modality] latent for FOMO25.
+  The same models at whole-crop pooling (F1, B4, B13, C4, C10, G1, H19) make a second
+  table. Both are generated blocks (`<!-- generated: models roi|whole -->`, tasks x models).
+- **Why:** picked on validation over the 23 tasks with 5 splits (2026-12-22/23): 3 planes +
+  ROI has the best mean validation rank for every 2D encoder (DINOv2 ViT-B: best on 13 of
+  23, mean gap to the best 0.005), ROI for the nnFoundation ViT. For CT-FM validation picks
+  the whole crop but ranks it poorly on test; for FOMO25 validation does not separate the
+  24 designs. ROI is taken for both, as for the others, so the ROI table compares one
+  pooling everywhere. The whole-crop table shows how much of each model's score depends
+  on the ROI.
+- **Rejected:** the best design per task (picked on test, optimistic); per-model designs
+  picked by validation alone (CT-FM's would mix poolings across models).
+- **Open:** the nnFoundation CNN is best at ROI + 10 mm on validation (F3, mean rank 1.83
+  vs 2.04 for F2); kept at F2 for one pooling everywhere.
