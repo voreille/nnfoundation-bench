@@ -638,6 +638,53 @@ def multiclass_table(tasks: list[str]) -> str:
     )
 
 
+# Model comparison at one fixed design per model (D50, ``<!-- generated: models roi|whole -->``):
+# column title and feature model; 3 planes for the 2D encoders, the 192^3 crop for CT-FM,
+# the [mu_shared, mu_modality] latent for FOMO25. Radiomics (ROI only) is in the ROI table.
+COMPARED_MODELS = (
+    ("CNN", "cnn"),
+    ("ViT", "vit"),
+    ("DINOv2 ViT-L", "dinov2_3p"),
+    ("DINOv2 ViT-B", "dinov2_base_3p"),
+    ("Curia", "curia_3p"),
+    ("Curia-2", "curia2_3p"),
+    ("CT-FM", "ctfm"),
+    ("FOMO25", "fomo25_latent"),
+)
+COMPARED_POOLINGS = {"roi": "roi_mean", "whole": "mean"}
+
+
+def models_table(tasks: list[str], design: str) -> str:
+    """Markdown grid: one row per task, one column per model at its fixed design (D50),
+    cells ``mean ± std`` of the task's metric, the best mean of the row in bold. Tasks
+    without any of these runs are left out; empty string if none has."""
+    pooling = COMPARED_POOLINGS[design]
+    columns = [(title, lambda p, m=m: f"{m}_frozen_{pooling}_{p}") for title, m in COMPARED_MODELS]
+    if design == "roi":
+        columns.insert(2, ("Radiomics", lambda p: f"radiomics_original_{p}"))
+    ids = design_ids()
+    titles = [f"{title} ({ids[run('logreg')]})" for title, run in columns]
+    lines = ["| Task | " + " | ".join(titles) + " |", "|---|" + "---|" * len(columns)]
+    for task in tasks:
+        stats = auroc_stats(task)
+        names = [run(probe_kind(task)) for _, run in columns]
+        present = [n for n in names if n in stats.index]
+        if not present:
+            continue
+        best = max(round(stats.loc[n, "mean"], 3) for n in present)
+        cells = []
+        for n in names:
+            if n not in stats.index:
+                cells.append("-")
+                continue
+            cell = format_auroc(stats.loc[n])
+            cells.append(f"**{cell}**" if round(stats.loc[n, "mean"], 3) == best else cell)
+        label = metric_label(task)
+        title = task if label == "AUROC" else f"{task} ({label})"
+        lines.append(f"| {title} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) if len(lines) > 2 else ""
+
+
 # Generated blocks in a markdown file (task patterns are shell globs, default: all):
 #   <!-- generated: design [patterns...] -->         ...  <!-- end generated -->
 #   <!-- generated: design-within [patterns...] -->  ...  <!-- end generated -->
@@ -646,6 +693,8 @@ def multiclass_table(tasks: list[str]) -> str:
 #   <!-- generated: cindex-within [patterns...] -->  ...  <!-- end generated -->
 #   <!-- generated: adjusted <task> -->              ...  <!-- end generated -->
 #   <!-- generated: multiclass [patterns...] -->     ...  <!-- end generated -->
+#   <!-- generated: models roi|whole [patterns...] --> ... <!-- end generated -->
+# models: one row per task, one column per model at its fixed design (D50), any metric.
 # design / design-within / runs: binary and survival tasks; organ tasks (D43) only show in
 # multiclass (balanced accuracy, accuracy, macro AUROC).
 # design-within: within-centre AUROC, for the tasks that have a group column.
@@ -692,6 +741,8 @@ def render_block(spec: str) -> str:
         if not summaries:
             return "No results yet."
         return design_table(summaries, designs=COX_DESIGN_RUNS, ref=None)
+    if kind == "models" and args and args[0] in COMPARED_POOLINGS:
+        return models_table(match_tasks(args[1:]), args[0]) or "No results yet."
     if kind == "adjusted" and len(args) == 1:
         return adjusted_table(args[0])
     if kind == "runs" and len(args) == 1:

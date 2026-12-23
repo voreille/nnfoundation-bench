@@ -110,6 +110,8 @@ code skips work that is already done.
   embeddings (R1, `radiomics_original_logreg`). The filtered set (`--features filtered`) and
   the probe options `--corr-threshold` / `--classifier enet` still exist but were dropped
   from the benchmark (D25).
+- `<!-- generated: models roi|whole [patterns] -->`: tasks x models, each model at its
+  fixed design (D50: ROI or whole crop, 3 planes for 2D encoders); `models_table` in predict.py.
 - `uv run nnfb-predict table [tasks...]`: the design-benchmark grid (markdown, cells `CNN / ViT`)
   from all results. `table --update docs/progress.md` rewrites every generated table there.
   `table --within`: within-centre AUROC (pairs from the same `group` only; `group_prior` = 0.5,
