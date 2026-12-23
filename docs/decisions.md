@@ -1153,3 +1153,22 @@ merging main, whose D43 is the organ tasks)
   picked by validation alone (CT-FM's would mix poolings across models).
 - **Open:** the nnFoundation CNN is best at ROI + 10 mm on validation (F3, mean rank 1.83
   vs 2.04 for F2); kept at F2 for one pooling everywhere.
+
+## D51. Computation time of every frozen model on one task (active, 2026-12-23)
+- **Choice:** `nnfb-features time <task>` runs `extract`'s own steps (`load_encoder`,
+  `sample_input`, `sample_feature_map`, `pool_features`) on the first 5 + 50 cases of
+  `brats_gbm_t1c`, one sample after the other on one GPU, the first 5 left out. Per model:
+  seconds per case split into load / forward / pool (CUDA synchronised at each boundary),
+  cases/s, encoder load time, peak GPU memory, feature-map shape. Radiomics is timed in one
+  CPU process. Results in `outputs/timing/<task>/<model>.json`, table
+  `<!-- generated: timing <task> -->`. Models: one of each family and view
+  (`timing.TIMED_MODELS`: the 2D encoders axial and 3 planes, CT-FM and FOMO25 latent on
+  the 192³ crop and their native patch).
+- **Why:** `brats_gbm_t1c` is MR, so every model runs on it (FOMO25 is MR-only), with the
+  standard 192³ crop and a real ROI; every non-organ task has the same input size, so one
+  task is enough. Timing `extract`'s own functions measures the path the benchmark uses.
+  One process on an idle GPU gives per-model cost, not throughput under sharing.
+- **Rejected:** organ tasks (the in-memory organ crop dominates; time them as throughput
+  if needed); timing from `extract` logs (they mix disk caching and sharded processes);
+  batching (extract runs batch 1).
+- **Open:** probe fitting is not timed (seconds, the same for every model).

@@ -113,6 +113,8 @@ Next steps:
    2026-12-23** (log): level with the ViT-L; 3 planes + ROI holds for it too.
    **Designs fixed 2026-12-23 (D50):** one design per model; tasks x models tables at ROI
    and at whole crop under Results ("Models at a fixed design").
+21. **Computation time per model (D51):** `nnfb-features time brats_gbm_t1c` on the host,
+   one idle GPU; then regenerate the `timing` block.
 
 ## Backlog
 
@@ -723,6 +725,17 @@ The whole crop costs most where the ROI is small in the crop: the best LLD-MMRI 
 phase drops from 0.76-0.87 to 0.68-0.75, the organs from 0.94 to 0.80 (CT) and 0.95 to 0.69
 (MRI, Curia-2). On BraTS and HPV the best scores of the two poolings are within 0.012, on
 UPENN too except T2 (0.644 ROI, 0.599 whole crop).
+
+### Computation time (D51)
+
+Seconds per case of each frozen model on `brats_gbm_t1c` (`nnfb-features time`): the first
+50 cases after 5 warm-up cases, one sample at a time on one H100, batch 1; radiomics in one
+CPU process. Load: reading the crop and mask; forward: the encoder up to its feature map;
+pool: every pooling (ROI + 10 mm dilation included).
+
+<!-- generated: timing brats_gbm_t1c -->
+No results yet.
+<!-- end generated -->
 
 ### hecktor_hpv_pet_gtvp
 
