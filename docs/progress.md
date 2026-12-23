@@ -12,7 +12,7 @@ as input channels, ROI handling, and how to pool features within a ROI.
 
 **Target: HECKTOR HPV classification at AUROC ≥ 0.99.**
 
-## Current status (2026-12-20)
+## Current status (2026-12-23)
 
 | Task | Data | Pipeline | Results |
 |------|------|----------|---------|
@@ -109,7 +109,8 @@ Next steps:
    Curia / Curia-2, on every task including the 8 LLD-MMRI phases; run with
    `scripts/extract_sharded.sh <task> dinov2_base dinov2_base_3p`, one task after the other. The
    proposed designs per model (by validation, 2026-12-22): ROI pooling everywhere, 3
-   planes for the 2D encoders; to confirm once the ViT-B results are in.
+   planes for the 2D encoders; to confirm once the ViT-B results are in. **ViT-B done
+   2026-12-23** (log): level with the ViT-L; 3 planes + ROI holds for it too.
 
 ## Backlog
 
@@ -308,6 +309,10 @@ run yet; `ref` = `group_prior` (centre only), for tasks with centres.
 | B2 | 0.784 ± 0.055 | 0.752 ± 0.009 | 0.764 ± 0.021 |
 | B4 | 0.775 ± 0.047 | 0.737 ± 0.009 | 0.753 ± 0.015 |
 | B5 | 0.764 ± 0.056 | 0.755 ± 0.012 | 0.764 ± 0.011 |
+| B10 | 0.824 ± 0.041 | 0.718 ± 0.019 | 0.745 ± 0.019 |
+| B11 | 0.774 ± 0.029 | 0.734 ± 0.016 | 0.769 ± 0.019 |
+| B13 | 0.822 ± 0.043 | 0.733 ± 0.008 | 0.751 ± 0.018 |
+| B14 | 0.812 ± 0.036 | 0.741 ± 0.019 | 0.766 ± 0.015 |
 | C1 | 0.851 ± 0.044 | 0.797 ± 0.023 | 0.784 ± 0.020 |
 | C2 | 0.762 ± 0.061 | 0.812 ± 0.009 | 0.788 ± 0.015 |
 | C4 | 0.844 ± 0.025 | 0.812 ± 0.008 | 0.793 ± 0.016 |
@@ -343,6 +348,10 @@ x 15 negatives), so these values are noisy.
 | B2 | - | 0.857 ± 0.029 | 0.833 ± 0.033 | 0.836 ± 0.018 | 0.817 ± 0.020 | 0.570 ± 0.028 | 0.551 (n=1) | - | - | 0.619 ± 0.063 | 0.613 (n=1) | 0.623 ± 0.113 |
 | B4 | - | 0.791 ± 0.019 | 0.760 ± 0.032 | 0.755 ± 0.047 | 0.799 ± 0.025 | 0.500 ± 0.064 | 0.594 (n=1) | - | - | 0.562 ± 0.055 | 0.623 (n=1) | 0.607 ± 0.121 |
 | B5 | - | 0.852 ± 0.031 | 0.845 ± 0.033 | 0.814 ± 0.014 | 0.852 ± 0.026 | 0.553 ± 0.015 | 0.566 (n=1) | - | - | 0.588 ± 0.022 | 0.621 (n=1) | 0.728 ± 0.054 |
+| B10 | - | 0.809 ± 0.025 | 0.805 ± 0.018 | 0.768 ± 0.030 | 0.788 ± 0.025 | 0.485 ± 0.042 | 0.496 (n=1) | - | - | 0.543 ± 0.023 | 0.609 (n=1) | 0.707 ± 0.096 |
+| B11 | - | 0.841 ± 0.019 | 0.842 ± 0.027 | 0.841 ± 0.022 | 0.838 ± 0.018 | 0.559 ± 0.042 | 0.593 (n=1) | - | - | 0.615 ± 0.040 | 0.600 (n=1) | 0.549 ± 0.062 |
+| B13 | - | 0.814 ± 0.021 | 0.789 ± 0.031 | 0.761 ± 0.034 | 0.820 ± 0.019 | 0.505 ± 0.049 | 0.535 (n=1) | - | - | 0.573 ± 0.048 | 0.591 (n=1) | 0.608 ± 0.197 |
+| B14 | - | 0.858 ± 0.031 | 0.840 ± 0.026 | 0.816 ± 0.022 | 0.859 ± 0.024 | 0.537 ± 0.023 | 0.602 (n=1) | - | - | 0.549 ± 0.047 | 0.594 (n=1) | 0.697 ± 0.073 |
 | C1 | - | 0.822 ± 0.021 | 0.832 ± 0.031 | 0.799 ± 0.025 | 0.827 ± 0.027 | 0.486 ± 0.038 | 0.561 (n=1) | - | - | 0.558 ± 0.017 | 0.596 (n=1) | 0.792 ± 0.045 |
 | C2 | - | 0.844 ± 0.017 | 0.831 ± 0.024 | 0.825 ± 0.036 | 0.795 ± 0.031 | 0.573 ± 0.021 | 0.633 (n=1) | - | - | 0.592 ± 0.045 | 0.640 (n=1) | 0.646 ± 0.090 |
 | C4 | - | 0.826 ± 0.017 | 0.810 ± 0.009 | 0.797 ± 0.029 | 0.848 ± 0.016 | 0.453 ± 0.054 | 0.503 (n=1) | - | - | 0.515 ± 0.035 | 0.577 (n=1) | 0.710 ± 0.064 |
@@ -415,6 +424,10 @@ LLD-MMRI, one column per MR phase (task `lld_mmri_malignant_<phase>`):
 | B6 | 0.789 ± 0.030 | 0.792 ± 0.033 | - | 0.749 ± 0.016 | 0.761 ± 0.041 | 0.712 ± 0.059 | 0.733 ± 0.026 | 0.785 ± 0.037 |
 | B8 | - | - | - | 0.726 ± 0.034 | 0.731 ± 0.044 | 0.763 ± 0.014 | - | - |
 | B9 | - | - | - | 0.783 ± 0.020 | 0.763 ± 0.031 | 0.762 ± 0.025 | - | - |
+| B10 | 0.664 ± 0.053 | 0.681 ± 0.042 | 0.697 ± 0.062 | 0.697 ± 0.044 | 0.715 ± 0.030 | 0.659 ± 0.029 | 0.734 ± 0.033 | 0.692 ± 0.025 |
+| B11 | 0.778 ± 0.018 | 0.881 ± 0.019 | 0.763 ± 0.036 | 0.771 ± 0.023 | 0.702 ± 0.030 | 0.760 ± 0.026 | 0.833 ± 0.029 | 0.844 ± 0.017 |
+| B13 | 0.672 ± 0.103 | 0.712 ± 0.048 | 0.681 ± 0.105 | 0.708 ± 0.030 | 0.742 ± 0.042 | 0.712 ± 0.036 | 0.673 ± 0.022 | 0.705 ± 0.020 |
+| B14 | 0.794 ± 0.040 | 0.862 ± 0.035 | 0.768 ± 0.034 | 0.764 ± 0.051 | 0.745 ± 0.039 | 0.726 ± 0.051 | 0.817 ± 0.039 | 0.852 ± 0.047 |
 | C1 | 0.687 ± 0.095 | 0.711 ± 0.040 | 0.724 ± 0.058 | 0.697 ± 0.027 | 0.708 ± 0.038 | 0.695 ± 0.042 | 0.706 ± 0.059 | 0.692 ± 0.040 |
 | C2 | 0.817 ± 0.021 | 0.861 ± 0.018 | 0.770 ± 0.033 | 0.761 ± 0.031 | 0.718 ± 0.016 | 0.778 ± 0.012 | 0.811 ± 0.012 | 0.841 ± 0.027 |
 | C3 | 0.784 ± 0.011 | 0.837 ± 0.019 | 0.781 ± 0.024 | 0.713 ± 0.026 | 0.718 ± 0.027 | 0.764 ± 0.020 | 0.777 ± 0.017 | 0.796 ± 0.015 |
@@ -484,6 +497,10 @@ astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 | B2 | - | 0.867 ± 0.021 | 0.850 ± 0.024 | 0.846 ± 0.015 | 0.836 ± 0.021 |
 | B4 | - | 0.843 ± 0.019 | 0.832 ± 0.013 | 0.818 ± 0.035 | 0.848 ± 0.018 |
 | B5 | - | 0.864 ± 0.026 | 0.862 ± 0.028 | 0.831 ± 0.009 | 0.879 ± 0.021 |
+| B10 | - | 0.868 ± 0.019 | 0.866 ± 0.014 | 0.833 ± 0.025 | 0.843 ± 0.017 |
+| B11 | - | 0.864 ± 0.021 | 0.863 ± 0.024 | 0.854 ± 0.018 | 0.859 ± 0.016 |
+| B13 | - | 0.866 ± 0.016 | 0.855 ± 0.022 | 0.826 ± 0.027 | 0.866 ± 0.013 |
+| B14 | - | 0.878 ± 0.027 | 0.863 ± 0.023 | 0.839 ± 0.017 | 0.886 ± 0.020 |
 | C1 | - | 0.859 ± 0.022 | 0.863 ± 0.025 | 0.847 ± 0.026 | 0.863 ± 0.030 |
 | C2 | - | 0.848 ± 0.010 | 0.834 ± 0.019 | 0.841 ± 0.026 | 0.792 ± 0.020 |
 | C4 | - | 0.859 ± 0.019 | 0.846 ± 0.009 | 0.850 ± 0.024 | 0.891 ± 0.022 |
@@ -543,6 +560,10 @@ astrocytoma/oligodendroglioma. Test AUROC, then within-centre AUROC (D24):
 | B2 | - | 0.857 ± 0.029 | 0.833 ± 0.033 | 0.836 ± 0.018 | 0.817 ± 0.020 |
 | B4 | - | 0.791 ± 0.019 | 0.760 ± 0.032 | 0.755 ± 0.047 | 0.799 ± 0.025 |
 | B5 | - | 0.852 ± 0.031 | 0.845 ± 0.033 | 0.814 ± 0.014 | 0.852 ± 0.026 |
+| B10 | - | 0.809 ± 0.025 | 0.805 ± 0.018 | 0.768 ± 0.030 | 0.788 ± 0.025 |
+| B11 | - | 0.841 ± 0.019 | 0.842 ± 0.027 | 0.841 ± 0.022 | 0.838 ± 0.018 |
+| B13 | - | 0.814 ± 0.021 | 0.789 ± 0.031 | 0.761 ± 0.034 | 0.820 ± 0.019 |
+| B14 | - | 0.858 ± 0.031 | 0.840 ± 0.026 | 0.816 ± 0.022 | 0.859 ± 0.024 |
 | C1 | - | 0.822 ± 0.021 | 0.832 ± 0.031 | 0.799 ± 0.025 | 0.827 ± 0.027 |
 | C2 | - | 0.844 ± 0.017 | 0.831 ± 0.024 | 0.825 ± 0.036 | 0.795 ± 0.031 |
 | C4 | - | 0.826 ± 0.017 | 0.810 ± 0.009 | 0.797 ± 0.029 | 0.848 ± 0.016 |
@@ -626,9 +647,12 @@ under them are written by hand.
 | `curia_3p_frozen_mean_logreg` | C4 | 0.844 ± 0.025 | 0.710 ± 0.064 |
 | `group_prior` | ref | 0.839 ± 0.011 | 0.500 ± 0.000 |
 | `ctfm_frozen_mean_logreg` | G1 | 0.835 ± 0.056 | 0.618 ± 0.110 |
+| `dinov2_base_frozen_mean_logreg` | B10 | 0.824 ± 0.041 | 0.707 ± 0.096 |
+| `dinov2_base_3p_frozen_mean_logreg` | B13 | 0.822 ± 0.043 | 0.608 ± 0.197 |
 | `radiomics_filtered_enet` |  | 0.817 ± 0.045 | 0.626 ± 0.118 |
 | `curia2_3p_frozen_roi_mean_logreg` | C11 | 0.815 ± 0.047 | 0.787 ± 0.079 |
 | `radiomics_filtered_corr0.9_logreg` |  | 0.814 ± 0.017 | 0.620 ± 0.061 |
+| `dinov2_base_3p_frozen_roi_mean_logreg` | B14 | 0.812 ± 0.036 | 0.697 ± 0.073 |
 | `radiomics_filtered_corr0.9_enet` |  | 0.810 ± 0.044 | 0.628 ± 0.123 |
 | `curia2_3p_frozen_mean_logreg` | C10 | 0.805 ± 0.018 | 0.537 ± 0.160 |
 | `ctfm_native_frozen_roi_margin_mean_logreg` | G6 | 0.799 ± 0.027 | 0.680 ± 0.063 |
@@ -639,6 +663,7 @@ under them are written by hand.
 | `ctfm_native_frozen_roi_mean_logreg` | G5 | 0.782 ± 0.028 | 0.661 ± 0.053 |
 | `dinov2_frozen_mean_logreg` | B1 | 0.778 ± 0.064 | 0.555 ± 0.210 |
 | `dinov2_3p_frozen_mean_logreg` | B4 | 0.775 ± 0.047 | 0.607 ± 0.121 |
+| `dinov2_base_frozen_roi_mean_logreg` | B11 | 0.774 ± 0.029 | 0.549 ± 0.062 |
 | `ctfm_frozen_roi_mean_logreg` | G2 | 0.770 ± 0.066 | 0.582 ± 0.099 |
 | `vit_frozen_mean_logreg` | F1 | 0.765 ± 0.047 | 0.490 ± 0.123 |
 | `curia2_frozen_roi_mean_logreg` | C8 | 0.764 ± 0.102 | 0.760 ± 0.093 |
@@ -714,6 +739,8 @@ No results yet.
 | `curia_frozen_mean_logreg` | C1 | 0.784 ± 0.020 |
 | `vit_frozen_roi_mean_logreg` | F2 | 0.778 ± 0.008 |
 | `vit_frozen_roi_margin_mean_logreg` | F3 | 0.776 ± 0.009 |
+| `dinov2_base_frozen_roi_mean_logreg` | B11 | 0.769 ± 0.019 |
+| `dinov2_base_3p_frozen_roi_mean_logreg` | B14 | 0.766 ± 0.015 |
 | `dinov2_frozen_roi_mean_logreg` | B2 | 0.764 ± 0.021 |
 | `dinov2_3p_frozen_roi_mean_logreg` | B5 | 0.764 ± 0.011 |
 | `vit_frozen_mean_logreg` | F1 | 0.760 ± 0.013 |
@@ -726,9 +753,11 @@ No results yet.
 | `radiomics_filtered_corr0.9_enet` |  | 0.753 ± 0.023 |
 | `dinov2_frozen_mean_logreg` | B1 | 0.752 ± 0.021 |
 | `ctfm_frozen_mean_logreg` | G1 | 0.752 ± 0.006 |
+| `dinov2_base_3p_frozen_mean_logreg` | B13 | 0.751 ± 0.018 |
 | `radiomics_original_logreg` | R1 | 0.747 ± 0.016 |
 | `radiomics_original_corr0.9_enet` |  | 0.746 ± 0.014 |
 | `radiomics_filtered_logreg` |  | 0.745 ± 0.032 |
+| `dinov2_base_frozen_mean_logreg` | B10 | 0.745 ± 0.019 |
 | `radiomics_original_corr0.9_logreg` |  | 0.744 ± 0.021 |
 | `ctfm_native_frozen_roi_mean_logreg` | G5 | 0.742 ± 0.016 |
 | `ctfm_native_frozen_roi_margin_mean_logreg` | G6 | 0.739 ± 0.017 |
@@ -766,17 +795,21 @@ Frozen probes and radiomics, 2026-11-17: 800 train, 200 val, 1000 test cases per
 | `curia2_frozen_mean_logreg` | C7 | 0.785 ± 0.009 |
 | `dinov2_3p_frozen_roi_mean_logreg` | B5 | 0.755 ± 0.012 |
 | `dinov2_frozen_roi_mean_logreg` | B2 | 0.752 ± 0.009 |
+| `dinov2_base_3p_frozen_roi_mean_logreg` | B14 | 0.741 ± 0.019 |
 | `radiomics_filtered_enet` |  | 0.738 ± 0.017 |
 | `radiomics_original_logreg` | R1 | 0.738 ± 0.013 |
 | `radiomics_original_enet` |  | 0.737 ± 0.013 |
 | `dinov2_3p_frozen_mean_logreg` | B4 | 0.737 ± 0.009 |
 | `radiomics_filtered_corr0.9_enet` |  | 0.735 ± 0.019 |
+| `dinov2_base_frozen_roi_mean_logreg` | B11 | 0.734 ± 0.016 |
 | `radiomics_original_corr0.9_logreg` |  | 0.734 ± 0.012 |
+| `dinov2_base_3p_frozen_mean_logreg` | B13 | 0.733 ± 0.008 |
 | `ctfm_frozen_roi_mean_logreg` | G2 | 0.731 ± 0.028 |
 | `dinov2_frozen_mean_logreg` | B1 | 0.729 ± 0.010 |
 | `radiomics_original_corr0.9_enet` |  | 0.728 ± 0.015 |
 | `radiomics_filtered_logreg` |  | 0.726 ± 0.021 |
 | `radiomics_filtered_corr0.9_logreg` |  | 0.725 ± 0.020 |
+| `dinov2_base_frozen_mean_logreg` | B10 | 0.718 ± 0.019 |
 | `ctfm_frozen_roi_margin_mean_logreg` | G3 | 0.718 ± 0.028 |
 | `cnn_frozen_roi_mean_logreg` | F2 | 0.698 ± 0.010 |
 | `cnn_frozen_roi_margin_mean_logreg` | F3 | 0.696 ± 0.007 |
@@ -916,6 +949,10 @@ Results, 2026-11-19 (1-year AUROC, before D46; the AUROC tables are gone):
 | B2 | 0.591 ± 0.012 | - | 0.593 ± 0.013 | 0.585 ± 0.014 | 0.628 ± 0.017 |
 | B4 | 0.566 ± 0.028 | - | 0.588 ± 0.028 | 0.591 ± 0.013 | 0.579 ± 0.019 |
 | B5 | 0.594 ± 0.021 | - | 0.588 ± 0.019 | 0.593 ± 0.009 | 0.622 ± 0.020 |
+| B10 | 0.576 ± 0.019 | - | 0.607 ± 0.007 | 0.571 ± 0.011 | 0.579 ± 0.037 |
+| B11 | 0.587 ± 0.016 | - | 0.597 ± 0.014 | 0.579 ± 0.027 | 0.615 ± 0.023 |
+| B13 | 0.598 ± 0.023 | - | 0.604 ± 0.014 | 0.594 ± 0.016 | 0.592 ± 0.028 |
+| B14 | 0.604 ± 0.016 | - | 0.594 ± 0.015 | 0.592 ± 0.009 | 0.644 ± 0.013 |
 | C1 | 0.566 ± 0.016 | - | 0.576 ± 0.029 | 0.570 ± 0.019 | 0.584 ± 0.029 |
 | C2 | 0.588 ± 0.023 | - | 0.595 ± 0.010 | 0.568 ± 0.042 | 0.613 ± 0.022 |
 | C4 | 0.575 ± 0.012 | - | 0.599 ± 0.025 | 0.596 ± 0.021 | 0.599 ± 0.008 |
@@ -1135,6 +1172,10 @@ Results, 2026-11-19 (2-year cohort, 692 patients, before D46; the AUROC tables a
 | B2 | 0.602 ± 0.031 | - | 0.641 ± 0.041 |
 | B4 | 0.582 ± 0.022 | - | 0.612 ± 0.024 |
 | B5 | 0.600 ± 0.039 | - | 0.609 ± 0.017 |
+| B10 | 0.576 ± 0.032 | - | 0.600 ± 0.012 |
+| B11 | 0.608 ± 0.024 | - | 0.646 ± 0.026 |
+| B13 | 0.574 ± 0.010 | - | 0.619 ± 0.012 |
+| B14 | 0.589 ± 0.023 | - | 0.597 ± 0.026 |
 | C1 | 0.609 ± 0.021 | - | 0.590 ± 0.013 |
 | C2 | 0.610 ± 0.016 | - | 0.634 ± 0.043 |
 | C4 | 0.573 ± 0.030 | - | 0.564 ± 0.030 |
@@ -1171,6 +1212,10 @@ Results, 2026-11-19 (2-year cohort, 692 patients, before D46; the AUROC tables a
 | B2 | 0.570 ± 0.028 | - | 0.619 ± 0.063 |
 | B4 | 0.500 ± 0.064 | - | 0.562 ± 0.055 |
 | B5 | 0.553 ± 0.015 | - | 0.588 ± 0.022 |
+| B10 | 0.485 ± 0.042 | - | 0.543 ± 0.023 |
+| B11 | 0.559 ± 0.042 | - | 0.615 ± 0.040 |
+| B13 | 0.505 ± 0.049 | - | 0.573 ± 0.048 |
+| B14 | 0.537 ± 0.023 | - | 0.549 ± 0.047 |
 | C1 | 0.486 ± 0.038 | - | 0.558 ± 0.017 |
 | C2 | 0.573 ± 0.021 | - | 0.592 ± 0.045 |
 | C4 | 0.453 ± 0.054 | - | 0.515 ± 0.035 |
@@ -1329,6 +1374,10 @@ C-index, within-centre C-index, then every fused run:
 | B2 | 0.519 (n=1) | - | 0.629 (n=1) |
 | B4 | 0.586 (n=1) | - | 0.634 (n=1) |
 | B5 | 0.604 (n=1) | - | 0.635 (n=1) |
+| B10 | 0.604 (n=1) | - | 0.623 (n=1) |
+| B11 | 0.609 (n=1) | - | 0.606 (n=1) |
+| B13 | 0.570 (n=1) | - | 0.596 (n=1) |
+| B14 | 0.632 (n=1) | - | 0.592 (n=1) |
 | C1 | 0.629 (n=1) | - | 0.588 (n=1) |
 | C2 | 0.655 (n=1) | - | 0.652 (n=1) |
 | C4 | 0.501 (n=1) | - | 0.584 (n=1) |
@@ -1365,6 +1414,10 @@ C-index, within-centre C-index, then every fused run:
 | B2 | 0.551 (n=1) | - | 0.613 (n=1) |
 | B4 | 0.594 (n=1) | - | 0.623 (n=1) |
 | B5 | 0.566 (n=1) | - | 0.621 (n=1) |
+| B10 | 0.496 (n=1) | - | 0.609 (n=1) |
+| B11 | 0.593 (n=1) | - | 0.600 (n=1) |
+| B13 | 0.535 (n=1) | - | 0.591 (n=1) |
+| B14 | 0.602 (n=1) | - | 0.594 (n=1) |
 | C1 | 0.561 (n=1) | - | 0.596 (n=1) |
 | C2 | 0.633 (n=1) | - | 0.640 (n=1) |
 | C4 | 0.503 (n=1) | - | 0.577 (n=1) |
@@ -1444,6 +1497,10 @@ Balanced accuracy, accuracy and macro one-vs-rest AUROC; cells `CNN / ViT`.
 | B2 | 0.898 ± 0.001 | 0.898 ± 0.001 | 0.999 ± 0.000 | 0.922 (n=1) | 0.927 (n=1) | 0.999 (n=1) |
 | B4 | 0.734 ± 0.004 | 0.733 ± 0.005 | 0.995 ± 0.000 | 0.790 (n=1) | 0.793 (n=1) | 0.997 (n=1) |
 | B5 | 0.904 ± 0.001 | 0.904 ± 0.002 | 0.999 ± 0.000 | 0.930 (n=1) | 0.931 (n=1) | 0.999 (n=1) |
+| B10 | 0.671 ± 0.003 | 0.670 ± 0.003 | 0.993 ± 0.000 | 0.722 (n=1) | 0.729 (n=1) | 0.996 (n=1) |
+| B11 | 0.892 ± 0.002 | 0.891 ± 0.002 | 0.999 ± 0.000 | 0.917 (n=1) | 0.921 (n=1) | 0.999 (n=1) |
+| B13 | 0.731 ± 0.004 | 0.730 ± 0.004 | 0.995 ± 0.000 | 0.781 (n=1) | 0.783 (n=1) | 0.997 (n=1) |
+| B14 | 0.896 ± 0.002 | 0.896 ± 0.002 | 0.999 ± 0.000 | 0.921 (n=1) | 0.922 (n=1) | 0.999 (n=1) |
 | C1 | 0.742 ± 0.005 | 0.744 ± 0.004 | 0.995 ± 0.000 | 0.801 (n=1) | 0.806 (n=1) | 0.998 (n=1) |
 | C2 | 0.936 ± 0.002 | 0.935 ± 0.002 | 0.999 ± 0.000 | 0.952 (n=1) | 0.951 (n=1) | 1.000 (n=1) |
 | C4 | 0.775 ± 0.004 | 0.776 ± 0.005 | 0.996 ± 0.000 | 0.838 (n=1) | 0.843 (n=1) | 0.998 (n=1) |
@@ -1474,6 +1531,10 @@ Balanced accuracy, accuracy and macro one-vs-rest AUROC; cells `CNN / ViT`.
 | B4 | 0.505 ± 0.007 | 0.485 ± 0.007 | 0.955 ± 0.001 | 0.571 (n=1) | 0.561 (n=1) | 0.967 (n=1) |
 | B5 | 0.838 ± 0.008 | 0.863 ± 0.005 | 0.997 ± 0.000 | 0.882 (n=1) | 0.894 (n=1) | 0.998 (n=1) |
 | B8 | 0.839 ± 0.005 | 0.861 ± 0.005 | 0.996 ± 0.001 | 0.895 (n=1) | 0.906 (n=1) | 0.998 (n=1) |
+| B10 | 0.526 ± 0.017 | 0.485 ± 0.024 | 0.957 ± 0.004 | 0.590 (n=1) | 0.568 (n=1) | 0.975 (n=1) |
+| B11 | 0.839 ± 0.006 | 0.854 ± 0.011 | 0.994 ± 0.001 | 0.888 (n=1) | 0.894 (n=1) | 0.997 (n=1) |
+| B13 | 0.519 ± 0.023 | 0.492 ± 0.027 | 0.956 ± 0.006 | 0.608 (n=1) | 0.580 (n=1) | 0.971 (n=1) |
+| B14 | 0.846 ± 0.009 | 0.866 ± 0.010 | 0.996 ± 0.001 | 0.897 (n=1) | 0.913 (n=1) | 0.998 (n=1) |
 | C1 | 0.657 ± 0.013 | 0.620 ± 0.019 | 0.978 ± 0.003 | 0.713 (n=1) | 0.678 (n=1) | 0.985 (n=1) |
 | C2 | 0.923 ± 0.008 | 0.927 ± 0.009 | 0.999 ± 0.000 | 0.931 (n=1) | 0.930 (n=1) | 0.999 (n=1) |
 | C4 | 0.640 ± 0.012 | 0.618 ± 0.014 | 0.977 ± 0.001 | 0.700 (n=1) | 0.676 (n=1) | 0.982 (n=1) |
@@ -1879,6 +1940,28 @@ None yet.
   exactly. Waiting for the host smoke test.
 - CT-FM merged with #6 (`lluis/dev`): organ tasks now run CT-FM on the physical-unit organ
   crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.
+
+### 2026-12-23
+- DINOv2 ViT-B (D49, rows B10-B15) on every task: `extract_sharded.sh`, 12 processes on 2
+  GPUs, ~8.3 h (CT organs ~6 h). The first shards of the first task failed while the weights
+  were still downloading (several processes, one cache); the script's closing extract did
+  those cases. Every generated block rendered again on lxbelwahoo from both workspaces:
+  no cell lost or changed, only the new B10-B15 cells. Comparison at the proposed design,
+  3 planes + ROI, mean test score:
+  - **ViT-B vs ViT-L:** level. Mean difference -0.001 over the 23 tasks with 5 splits,
+    ViT-B ahead on 12. ViT-B ahead on BraTS (all four, 0.839-0.886 vs 0.831-0.879), UPENN
+    T2 (0.644 vs 0.622; the age reference is 0.619) and HPV (0.812 vs 0.764); ViT-L ahead on
+    6 of the 8 LLD-MMRI phases (pre 0.762 vs 0.726).
+  - **ViT-B vs Curia / Curia-2:** ahead on MRI tumour tasks (BraTS, UPENN T2 / FLAIR, LLD
+    T2 / DWI / venous), behind on CT / PET and organs: HPV 0.812 vs Curia 0.845, STOIC
+    COVID 0.741 vs 0.814, CT organs 0.896 vs Curia-2 0.943, MRI organs 0.846 vs 0.945.
+    So model size does not explain the gap on CT / PET: radiology pre-training does, and
+    in these results it does not help the MRI tumour tasks at ViT-B (D49's open point).
+  - **Best of the four per task:** ViT-B 8, ViT-L 6, Curia-2 5, Curia 4; mean rank 2.30
+    (ViT-L), 2.39 (ViT-B), 2.43 (Curia), 2.87 (Curia-2). Mixes metrics across task groups.
+  - **Design within ViT-B:** 3 planes + ROI has the best validation score on 13 of the 23
+    tasks and the smallest mean gap to the best (0.005; axial ROI 0.021, whole crop
+    0.06), as for the other 2D encoders: the proposed design holds.
 
 ### 2026-12-20
 - 2D slice encoders on every task (next step 20): DINOv2, Curia, Curia-2, axial and 3 planes,
