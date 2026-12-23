@@ -414,6 +414,62 @@ def _slice_map(task: str, case: str, model, encoder, device: str, shape):
     return _slice_map_array(crop, get_task(task).modality, model, encoder, device)
 
 
+def load_encoder(model: str, device: str) -> tuple:
+    """(encoder, checkpoint id, precision, extra info) of a frozen feature model."""
+    if model in SLICE_ENCODERS:
+        from nnfoundation_bench.modeling import slice_features
+
+        encoder = slice_features.build_slice_encoder(model, device)
+        return encoder, slice_features.checkpoint(model), "bf16 autocast", {}
+    if model in CTFM_MODELS:
+        return ctfm.build_ctfm(device), ctfm.checkpoint(), "float32", {}
+    if model in FOMO25_MODELS:
+        info = {
+            "sha256": RELEASE_MODELS["fomo25"].sha256,
+            "features": FOMO25_MODELS[model].features,
+        }
+        return fomo25.build_fomo25(device), fomo25.checkpoint(), fomo25.precision(device), info
+    checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
+    return build_encoder(model, device), checkpoint, "bf16 autocast", {}
+
+
+def sample_input(task: str, case: str, array, mask: np.ndarray, model: str, organ: bool):
+    """What the encoder of MODEL reads for one sample: the z-scored crop (nnFoundation), or
+    the crop in physical units (2D slice encoders, CT-FM, FOMO25): the organ crop already
+    cut in memory, else the case's QC crop."""
+    units = model in SLICE_ENCODERS or model in CTFM_MODELS or model in FOMO25_MODELS
+    return _qc_crop(task, case, mask.shape) if units and not organ else array
+
+
+def sample_feature_map(model: str, encoder, crop, mask: np.ndarray, modality: str, device: str):
+    """(feature map, mask on the map's view, ROI + 10 mm on that view or None) of one
+    sample, from ``sample_input``."""
+    import torch
+
+    if slice_encoder := SLICE_ENCODERS.get(model):
+        return _slice_map_array(crop, modality, encoder, slice_encoder, device), mask, None
+    ctfm_input, fomo_input = CTFM_MODELS.get(model), FOMO25_MODELS.get(model)
+    if ctfm_input or fomo_input:
+        # Intensities are scaled on the whole crop, then cut to the model's view. The
+        # ROI + 10 mm comes from the whole crop too: ROI voxels just outside the view
+        # still reach into it.
+        margin = dilate(mask > 0, ROI_MARGIN_MM)
+        if ctfm_input:
+            margin = margin[ctfm.view_box(mask.shape, ctfm_input)]
+            volume, mask = ctfm.native_view(ctfm.to_unit(crop, modality), mask, ctfm_input)
+            return ctfm.ctfm_feature_map(encoder, volume, device), mask, margin
+        margin = margin[fomo25.view_box(mask.shape, fomo_input.size)]
+        volume, mask = fomo25.native_view(fomo25.to_unit(crop), mask, fomo_input.size)
+        return (
+            fomo25.fomo25_feature_map(encoder, volume, fomo_input.features, device),
+            mask,
+            margin,
+        )
+    image = torch.from_numpy(crop)[None]
+    with torch.no_grad(), torch.autocast(torch.device(device).type, dtype=torch.bfloat16):
+        return feature_map(encoder, image.to(device)).float()[0].cpu().numpy(), mask, None
+
+
 @app.command()
 def extract(
     task: str,
@@ -432,8 +488,6 @@ def extract(
     Organ tasks: one forward pass per (scan, organ) sample on its organ-centred crop, plus
     ``roi_inside`` (fraction of the organ inside the crop).
     """
-    import torch
-
     slice_encoder = SLICE_ENCODERS.get(model)
     ctfm_input = CTFM_MODELS.get(model)
     fomo_input = FOMO25_MODELS.get(model)
@@ -452,56 +506,15 @@ def extract(
     if not todo:
         return
 
-    precision = "bf16 autocast"
-    info = {}
-    if slice_encoder:
-        from nnfoundation_bench.modeling import slice_features
-
-        encoder = slice_features.build_slice_encoder(model, device)
-        checkpoint = slice_features.checkpoint(model)
-    elif ctfm_input:
-        encoder = ctfm.build_ctfm(device)
-        checkpoint = ctfm.checkpoint()
-        precision = "float32"
-    elif fomo_input:
-        encoder = fomo25.build_fomo25(device)
-        checkpoint = fomo25.checkpoint()
-        info = {"sha256": RELEASE_MODELS["fomo25"].sha256, "features": fomo_input.features}
-        precision = fomo25.precision(device)
-    else:
-        encoder = build_encoder(model, device)
-        checkpoint = MODELS[model].repo + "@" + MODELS[model].revision
+    encoder, checkpoint, precision, info = load_encoder(model, device)
     units = bool(slice_encoder or ctfm_input or fomo_input)  # physical units, not z-scores
     if organ:  # 2D slice encoders, CT-FM, FOMO25: organ crops in physical units, cut in memory
         samples = _organ_cases(root, todo, units=units)
     else:  # 2D slice encoders, CT-FM, FOMO25 read the QC crops, not the z-scored images
         samples = _crop_cases(root, todo, images=not units)
     for case, array, mask, extra in tqdm(samples, total=len(todo), desc=f"{task} {model}"):
-        margin = None
-        if slice_encoder:
-            fmap = (
-                _slice_map_array(array, modality, encoder, slice_encoder, device)
-                if organ
-                else _slice_map(task, case, encoder, slice_encoder, device, mask.shape)
-            )
-        elif ctfm_input or fomo_input:
-            # Intensities are scaled on the whole crop, then cut to the model's view. The
-            # ROI + 10 mm comes from the whole crop too: ROI voxels just outside the view
-            # still reach into it.
-            crop = array if organ else _qc_crop(task, case, mask.shape)
-            margin = dilate(mask > 0, ROI_MARGIN_MM)
-            if ctfm_input:
-                margin = margin[ctfm.view_box(mask.shape, ctfm_input)]
-                volume, mask = ctfm.native_view(ctfm.to_unit(crop, modality), mask, ctfm_input)
-                fmap = ctfm.ctfm_feature_map(encoder, volume, device)
-            else:
-                margin = margin[fomo25.view_box(mask.shape, fomo_input.size)]
-                volume, mask = fomo25.native_view(fomo25.to_unit(crop), mask, fomo_input.size)
-                fmap = fomo25.fomo25_feature_map(encoder, volume, fomo_input.features, device)
-        else:
-            image = torch.from_numpy(array)[None]
-            with torch.no_grad(), torch.autocast(torch.device(device).type, dtype=torch.bfloat16):
-                fmap = feature_map(encoder, image.to(device)).float()[0].cpu().numpy()
+        crop = sample_input(task, case, array, mask, model, organ)
+        fmap, mask, margin = sample_feature_map(model, encoder, crop, mask, modality, device)
         arrays = pool_features(fmap, mask, roi_names, l2=bool(slice_encoder), margin=margin)
         arrays |= extra
         if save_maps:
@@ -525,6 +538,29 @@ def extract(
         )
     )
     logger.success(f"Features in {out_dir} (grid {fmap.shape[1:]}, dim {fmap.shape[0]})")
+
+
+@app.command("time")
+def time_command(
+    task: str,
+    model: Annotated[
+        list[str] | None, typer.Option(help="Models to time (repeatable; default: TIMED_MODELS)")
+    ] = None,
+    cases: int = typer.Option(50, help="Timed cases (the first ones of the task, sorted)"),
+    warmup: int = typer.Option(5, help="Cases run first and left out"),
+    device: str = typer.Option("cuda:0", help="Torch device"),
+) -> None:
+    """Seconds per case of each frozen feature model on TASK, split into load / forward /
+    pool, plus peak GPU memory (D51). Writes outputs/timing/<task>/<model>.json only."""
+    from nnfoundation_bench.modeling import timing
+
+    modality = get_task(task).modality
+    models = model or [
+        m for m in timing.TIMED_MODELS if modality == "MR" or m not in FOMO25_MODELS
+    ]
+    for name in models:
+        timing.time_model(task, name, cases, warmup, device)
+    typer.echo(timing.timing_table(task))
 
 
 def load_pooled(task: str, model: str, pooling: str, cases: list[str]) -> np.ndarray:

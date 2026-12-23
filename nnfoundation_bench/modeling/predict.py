@@ -694,6 +694,8 @@ def models_table(tasks: list[str], design: str) -> str:
 #   <!-- generated: adjusted <task> -->              ...  <!-- end generated -->
 #   <!-- generated: multiclass [patterns...] -->     ...  <!-- end generated -->
 #   <!-- generated: models roi|whole [patterns...] --> ... <!-- end generated -->
+#   <!-- generated: timing <task> -->               ...  <!-- end generated -->
+# timing: seconds per case of each frozen model (``nnfb-features time``, D51).
 # models: one row per task, one column per model at its fixed design (D50), any metric.
 # design / design-within / runs: binary and survival tasks; organ tasks (D43) only show in
 # multiclass (balanced accuracy, accuracy, macro AUROC).
@@ -743,6 +745,10 @@ def render_block(spec: str) -> str:
         return design_table(summaries, designs=COX_DESIGN_RUNS, ref=None)
     if kind == "models" and args and args[0] in COMPARED_POOLINGS:
         return models_table(match_tasks(args[1:]), args[0]) or "No results yet."
+    if kind == "timing" and len(args) == 1:
+        from nnfoundation_bench.modeling.timing import timing_table
+
+        return timing_table(args[0])
     if kind == "adjusted" and len(args) == 1:
         return adjusted_table(args[0])
     if kind == "runs" and len(args) == 1:
