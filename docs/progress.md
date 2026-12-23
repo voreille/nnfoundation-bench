@@ -114,7 +114,8 @@ Next steps:
    **Designs fixed 2026-12-23 (D50):** one design per model; tasks x models tables at ROI
    and at whole crop under Results ("Models at a fixed design").
 21. **Computation time per model (D51):** `nnfb-features time brats_gbm_t1c` on the host,
-   one idle GPU; then regenerate the `timing` block.
+   one idle GPU; then regenerate the `timing` block. **Done 2026-12-23** (log, Results
+   "Computation time"): every GPU model 0.19-1.12 s per case, radiomics 3.1 s on CPU.
 
 ## Backlog
 
@@ -734,8 +735,32 @@ CPU process. Load: reading the crop and mask; forward: the encoder up to its fea
 pool: every pooling (ROI + 10 mm dilation included).
 
 <!-- generated: timing brats_gbm_t1c -->
-No results yet.
+| Model | Total (s/case) | Load | Forward | Pool | Cases/s | Encoder load (s) | Peak GPU (GB) | Feature map | Device |
+|---|---|---|---|---|---|---|---|---|---|
+| cnn | 0.197 ± 0.060 | 0.015 | 0.075 | 0.106 | 5.09 | 4.2 | 2.7 | 320 x 6 x 6 x 6 | NVIDIA H100 NVL (n=50) |
+| vit | 0.562 ± 0.087 | 0.016 | 0.367 | 0.179 | 1.78 | 4.3 | 3.0 | 1056 x 24 x 24 x 24 | NVIDIA H100 NVL (n=50) |
+| radiomics | 3.076 ± 2.411 | 0.082 | 2.993 | 0.000 | 0.33 | 0.0 | - | - | CPU x86_64 (n=50) |
+| dinov2 | 0.507 ± 0.048 | 0.051 | 0.358 | 0.098 | 1.97 | 0.9 | 2.8 | 1024 x 192 x 24 x 24 | NVIDIA H100 NVL (n=50) |
+| dinov2_3p | 1.115 ± 0.048 | 0.052 | 0.967 | 0.095 | 0.90 | 0.5 | 2.6 | 1024 x 24 x 24 x 24 | NVIDIA H100 NVL (n=50) |
+| dinov2_base | 0.308 ± 0.047 | 0.051 | 0.163 | 0.094 | 3.25 | 0.1 | 1.6 | 768 x 192 x 24 x 24 | NVIDIA H100 NVL (n=50) |
+| dinov2_base_3p | 0.541 ± 0.052 | 0.053 | 0.391 | 0.097 | 1.85 | 0.2 | 1.4 | 768 x 24 x 24 x 24 | NVIDIA H100 NVL (n=50) |
+| curia | 0.207 ± 0.046 | 0.053 | 0.066 | 0.088 | 4.84 | 0.1 | 0.9 | 768 x 192 x 16 x 16 | NVIDIA H100 NVL (n=50) |
+| curia_3p | 0.328 ± 0.045 | 0.052 | 0.189 | 0.088 | 3.05 | 0.1 | 0.9 | 768 x 16 x 16 x 16 | NVIDIA H100 NVL (n=50) |
+| curia2 | 0.206 ± 0.045 | 0.053 | 0.066 | 0.088 | 4.84 | 0.3 | 0.9 | 768 x 192 x 16 x 16 | NVIDIA H100 NVL (n=50) |
+| curia2_3p | 0.370 ± 0.072 | 0.067 | 0.190 | 0.113 | 2.70 | 0.1 | 0.9 | 768 x 16 x 16 x 16 | NVIDIA H100 NVL (n=50) |
+| ctfm | 0.297 ± 0.076 | 0.078 | 0.190 | 0.029 | 3.37 | 2.3 | 4.9 | 512 x 12 x 12 x 12 | NVIDIA H100 NVL (n=50) |
+| ctfm_native | 0.189 ± 0.060 | 0.065 | 0.119 | 0.005 | 5.30 | 0.5 | 0.6 | 512 x 2 x 8 x 8 | NVIDIA H100 NVL (n=50) |
+| fomo25_latent | 0.314 ± 0.066 | 0.078 | 0.206 | 0.031 | 3.19 | 0.3 | 1.9 | 512 x 12 x 12 x 12 | NVIDIA H100 NVL (n=50) |
+| fomo25_latent_native | 0.187 ± 0.073 | 0.068 | 0.118 | 0.001 | 5.34 | 0.4 | 0.2 | 512 x 4 x 4 x 4 | NVIDIA H100 NVL (n=50) |
 <!-- end generated -->
+
+At the D50 designs, seconds per case: CNN 0.20, Curia 3p 0.33, Curia-2 3p 0.37, CT-FM 0.30,
+FOMO25 0.31, DINOv2 ViT-B 3p 0.54, ViT 0.56, DINOv2 ViT-L 3p 1.12, radiomics 3.08 (CPU, and
+the most variable case to case: ± 2.4 s). The ViT-B costs half the ViT-L (0.54 vs
+1.12 s) at the same AUROC (2026-12-23 log). 3 planes cost 2.4-2.9x the axial forward.
+Pooling (every pooling, ROI + 10 mm included) is 0.09-0.18 s, more than the forward for
+CNN and axial Curia. Peak GPU memory is at most 4.9 GB (CT-FM 192³); frozen inference at batch 1
+needs no large GPU.
 
 ### hecktor_hpv_pet_gtvp
 
@@ -2042,6 +2067,10 @@ None yet.
   crops (D44), rows G1-G6 in the multiclass blocks. Version 0.4.0.
 
 ### 2026-12-23
+- Computation time (D51): `nnfb-features time brats_gbm_t1c`, 15 models, 50 cases after 5
+  warm-up, one H100 with nothing else running. Block `timing brats_gbm_t1c` rendered from
+  `outputs/timing/`. Fastest: FOMO25 / CT-FM native (0.19 s per case), CNN 0.20, Curia
+  axial 0.21; slowest GPU model DINOv2 ViT-L 3p (1.12 s); radiomics 3.08 s on CPU.
 - DINOv2 ViT-B (D49, rows B10-B15) on every task: `extract_sharded.sh`, 12 processes on 2
   GPUs, ~8.3 h (CT organs ~6 h). The first shards of the first task failed while the weights
   were still downloading (several processes, one cache); the script's closing extract did
